@@ -1,0 +1,8 @@
+/build/
+/build-*/
+/out/
+/dist/
+/local/
+*.user
+*.log
+__pycache__/

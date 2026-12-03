@@ -1,0 +1,86 @@
+cmake_minimum_required(VERSION 3.20)
+project(DrawItRaceIt LANGUAGES C CXX RC)
+
+# ---- Version from the VERSION file
+file(READ "${CMAKE_SOURCE_DIR}/VERSION" DRAWIT_VERSION)
+string(STRIP "${DRAWIT_VERSION}" DRAWIT_VERSION)
+if(NOT DRAWIT_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
+    message(FATAL_ERROR "VERSION must look like 1.2.3 (found '${DRAWIT_VERSION}')")
+endif()
+set(DRAWIT_VERSION_MAJOR ${CMAKE_MATCH_1})
+set(DRAWIT_VERSION_MINOR ${CMAKE_MATCH_2})
+set(DRAWIT_VERSION_PATCH ${CMAKE_MATCH_3})
+configure_file(game/version.h.in "${CMAKE_BINARY_DIR}/generated/version.h" @ONLY)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
+# Our own C++ subset: no exceptions, no RTTI. Everything is linked statically so the game only
+# needs DLLs that are part of Windows.
+add_compile_options(
+    $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
+    $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wall>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wextra>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wno-unused-parameter>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wno-missing-field-initializers>
+    $<$<COMPILE_LANGUAGE:CXX>:-Wno-unused-function>
+)
+add_link_options(-static -fuse-ld=lld)
+add_compile_definitions(UNICODE _UNICODE)
+
+# ---- Portable core (no operating system headers)
+add_library(drawit_core STATIC
+    engine/base/base.cpp
+    engine/math/math.cpp
+    engine/io/json.cpp
+)
+
+# ---- Engine (talks to the platform only through engine/platform.h and engine/gfx/gfx.h)
+add_library(drawit_engine STATIC
+    engine/input/input.cpp
+    engine/gfx/draw2d.cpp
+    engine/ui/font.cpp
+    engine/ui/ui.cpp
+    engine/audio/audio.cpp
+)
+target_link_libraries(drawit_engine PUBLIC drawit_core)
+
+# ---- The game for Windows
+add_executable(DrawIt-RaceIt WIN32
+    game/game.cpp
+    game/settings.cpp
+    game/theme.cpp
+    game/sounds.cpp
+    game/screens/home.cpp
+    game/screens/settings_screen.cpp
+    game/screens/misc_screens.cpp
+    platform/win32/win32_main.cpp
+    platform/win32/win32_system.cpp
+    platform/win32/win32_d3d11.cpp
+    platform/win32/win32_fonts.cpp
+    platform/win32/win32_audio.cpp
+    platform/win32/win32_gamepad.cpp
+    platform/win32/win32_image.cpp
+    res/app.rc
+)
+target_include_directories(DrawIt-RaceIt PRIVATE "${CMAKE_BINARY_DIR}/generated" "${CMAKE_SOURCE_DIR}/res")
+target_link_options(DrawIt-RaceIt PRIVATE -municode)
+target_link_libraries(DrawIt-RaceIt PRIVATE drawit_engine
+    d3d11 dxgi dwrite windowscodecs ole32 shell32 user32 gdi32 winmm uuid)
+add_custom_command(TARGET DrawIt-RaceIt POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:DrawIt-RaceIt>/data"
+    COMMENT "Copying game data")
+
+# ---- Unit tests
+add_executable(drawit_tests
+    tests/test_main.cpp
+    tests/test_core.cpp
+)
+target_link_libraries(drawit_tests PRIVATE drawit_core)
+enable_testing()
+add_test(NAME unit COMMAND drawit_tests)

@@ -1,0 +1,244 @@
+// Game shell: start-up, the frame loop, screen navigation and headless render tests.
+#include "game.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "../engine/audio/audio.h"
+#include "../engine/base/log.h"
+#include "../engine/gfx/gfx.h"
+#include "../engine/input/input.h"
+#include "../engine/platform.h"
+#include "settings.h"
+#include "theme.h"
+#include "version.h"
+
+namespace {
+
+struct RenderTest {
+    bool active = false;
+    StrBuf out_path;
+    i32 frames_left = 0;
+    bool done = false;
+    i32 exit_code = 0;
+};
+
+struct Game {
+    draw2d::Canvas canvas;
+    ScreenId screen = ScreenId::Home;
+    ScreenId stack[8];
+    u32 depth = 0;
+    f32 fade = 1.0f;
+    ComingSoonInfo soon;
+    RenderTest test;
+    f64 shader_check = 0;
+    f32 fps_time = 0;
+    u32 fps_frames = 0;
+    f32 fps_value = 0;
+    f32 frame_ms = 0;
+    i32 applied_theme = -1;
+};
+
+Game g;
+
+f32 compute_ui_scale(i32 w, i32 h) {
+    f32 base = plat::window_dpi_scale() * ui_size_factor(settings().ui_size);
+    // Keep at least ~1000 x 600 points of room so that small windows still fit everything.
+    f32 fit = Min((f32)w / (1000.0f * base), (f32)h / (600.0f * base));
+    if (fit < 1.0f) base *= Max(fit, 0.55f);
+    return Max(base, 0.5f);
+}
+
+void apply_theme() {
+    if (g.applied_theme == settings().theme) return;
+    g.applied_theme = settings().theme;
+    ui::set_theme(theme_info((u32)settings().theme).theme);
+}
+
+void draw_fps(Rect area) {
+    const ui::Theme& t = ui::theme();
+    char buf[64];
+    gfx::Stats st = gfx::stats();
+    snprintf(buf, sizeof(buf), "%.0f fps  %.1f ms  %u draws", g.fps_value, g.frame_ms, st.draw_calls);
+    f32 w = ui::text_width(font::UI, ui::SIZE_SMALL, buf) + ui::pt(20);
+    Rect r(area.right() - w - ui::pt(12), area.y + ui::pt(10), w, ui::pt(26));
+    ui::canvas()->round_rect(r, r.h * 0.5f, color_alpha(t.panel, 0.85f));
+    ui::text(r, buf, font::UI, ui::SIZE_SMALL, t.soft, ui::Align::Center);
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------------------------
+// Navigation
+
+void go_to(ScreenId screen) {
+    if (screen == g.screen) return;
+    if (g.depth < ARRAY_COUNT(g.stack)) g.stack[g.depth++] = g.screen;
+    g.screen = screen;
+    g.fade = 0.0f;
+}
+
+void go_back() {
+    if (g.depth == 0) return;
+    g.screen = g.stack[--g.depth];
+    g.fade = 0.0f;
+    sound_ui(ui::Sound::Back);
+    if (g.screen == ScreenId::Home) settings_save();
+}
+
+ScreenId current_screen() { return g.screen; }
+
+void show_coming_soon(const char* title, const char* text, ui::Icon icon) {
+    g.soon.title = title;
+    g.soon.text = text;
+    g.soon.icon = icon;
+    go_to(ScreenId::ComingSoon);
+}
+
+const ComingSoonInfo& coming_soon_info() { return g.soon; }
+
+// ---------------------------------------------------------------------------------------------
+// Common drawing
+
+void draw_background(Rect area, bool with_grid) {
+    const ui::Theme& t = ui::theme();
+    draw2d::Canvas* cv = ui::canvas();
+    cv->rect_gradient(area, t.bg_top, t.bg_bottom);
+    if (with_grid) {
+        // Faint "graph paper" grid: every fourth line a little stronger.
+        f32 step = ui::pt(28);
+        f32 lw = Max(1.0f, ui::pt(1));
+        i32 i = 0;
+        for (f32 x = area.x; x < area.right(); x += step, i++)
+            cv->rect(Rect(roundf(x), area.y, lw, area.h), (i % 4 == 0) ? t.grid : color_alpha(t.grid, 0.45f));
+        i = 0;
+        for (f32 y = area.y; y < area.bottom(); y += step, i++)
+            cv->rect(Rect(area.x, roundf(y), area.w, lw), (i % 4 == 0) ? t.grid : color_alpha(t.grid, 0.45f));
+    }
+}
+
+Rect screen_margins(Rect area) {
+    f32 mx = Clamp(area.w * 0.045f, ui::pt(20), ui::pt(64));
+    f32 my = Clamp(area.h * 0.05f, ui::pt(16), ui::pt(48));
+    return rect_inset(area, mx, my);
+}
+
+Rect screen_header(Rect area, const char* title, bool* back_clicked) {
+    Rect head = cut_top(&area, ui::pt(56));
+    Rect b = cut_left(&head, ui::pt(52));
+    *back_clicked = ui::icon_button(ui::make_id("header_back"), rect_centered(b, ui::pt(48), ui::pt(48)), ui::Icon::Back);
+    cut_left(&head, ui::pt(16));
+    ui::text(head, title, font::DISPLAY_BOLD, 34, ui::theme().ink);
+    cut_top(&area, ui::pt(20));
+    return area;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Platform entry points
+
+bool game_init(const AppArgs& args) {
+    LOG_INFO("DrawIt-RaceIt %s starting", DRAWIT_VERSION);
+    settings_load();
+    if (args.has("--theme")) settings().theme = Clamp(atoi(StrBuf(args.value("--theme")).c_str()), 0, 2);
+    if (args.has("--ui-size")) settings().ui_size = Clamp(atoi(StrBuf(args.value("--ui-size")).c_str()), 0, 3);
+    if (args.has("--show-fps")) settings().show_fps = true;
+
+    draw2d::init();
+    font::init();
+    audio::init();
+    sounds_init();
+    ui::set_sound_hook(sound_ui);
+    apply_theme();
+    settings_apply();
+    plat::window_set_title("DrawIt-RaceIt");
+
+    Str screen = args.value("--screen", "home");
+    if (str_eq(screen, "settings")) go_to(ScreenId::Settings);
+    else if (str_eq(screen, "gallery")) go_to(ScreenId::Gallery);
+    else if (str_eq(screen, "soon")) show_coming_soon("Track editor", "Drawing tracks arrives in the next update.", ui::Icon::Pencil);
+    g.fade = 1.0f;
+
+    if (args.has("--render-test")) {
+        g.test.active = true;
+        g.test.out_path.set(args.value("--render-test"));
+        g.test.frames_left = Max(1, atoi(StrBuf(args.value("--frames", "240")).c_str()));
+    }
+    return true;
+}
+
+void game_frame(f64 dt_) {
+    f32 dt = (f32)dt_;
+    input::begin_frame();
+#ifndef NDEBUG
+    f64 now = plat::now_seconds();
+    if (now > g.shader_check) {
+        g.shader_check = now + 0.5;
+        gfx::reload_changed_shaders();
+    }
+#endif
+    apply_theme();
+    if (!plat::is_headless()) settings().fullscreen = plat::window_is_fullscreen();  // F11 / Alt+Enter
+
+    // Frame-rate counter.
+    g.fps_time += dt;
+    g.fps_frames++;
+    if (g.fps_time >= 0.5f) {
+        g.fps_value = (f32)g.fps_frames / g.fps_time;
+        g.frame_ms = g.fps_time * 1000.0f / (f32)g.fps_frames;
+        g.fps_time = 0;
+        g.fps_frames = 0;
+    }
+
+    i32 w, h;
+    gfx::backbuffer_size(&w, &h);
+    f32 scale = compute_ui_scale(w, h);
+    g.canvas.begin((f32)w, (f32)h);
+    ui::begin_frame(&g.canvas, (f32)w, (f32)h, scale, dt);
+
+    if (input::key_pressed(input::Key::F1) && g.screen != ScreenId::Gallery) go_to(ScreenId::Gallery);
+
+    Rect area(0, 0, (f32)w, (f32)h);
+    g.fade = Min(1.0f, g.fade + dt * 7.0f);
+    switch (g.screen) {
+        case ScreenId::Home: screen_home(area); break;
+        case ScreenId::Settings: screen_settings(area); break;
+        case ScreenId::Gallery: screen_gallery(area); break;
+        case ScreenId::ComingSoon: screen_coming_soon(area); break;
+    }
+    if (g.fade < 1.0f) g.canvas.rect(area, color_alpha(ui::theme().bg_top, 1.0f - smoothstep(0, 1, g.fade)));
+    if (settings().show_fps) draw_fps(area);
+
+    ui::end_frame();
+    draw2d::render(g.canvas);
+
+    if (g.test.active && !g.test.done) {
+        if (--g.test.frames_left <= 0) {
+            Array<u8> pixels;
+            i32 pw, ph;
+            bool ok = gfx::read_backbuffer(&pixels, &pw, &ph) && plat::image_write_png(g.test.out_path.str(), pixels.data, pw, ph);
+            if (ok) {
+                LOG_INFO("Render test written: %s (%dx%d)", g.test.out_path.c_str(), pw, ph);
+            } else {
+                LOG_ERROR("Render test failed to write %s", g.test.out_path.c_str());
+            }
+            g.test.exit_code = ok ? 0 : 1;
+            g.test.done = true;
+        }
+    }
+}
+
+void game_shutdown() {
+    if (!plat::is_headless()) settings_save();
+    audio::shutdown();
+    font::shutdown();
+    draw2d::shutdown();
+}
+
+bool game_headless_done(i32* exit_code) {
+    if (!g.test.active) {
+        *exit_code = 0;
+        return true;
+    }
+    *exit_code = g.test.exit_code;
+    return g.test.done;
+}

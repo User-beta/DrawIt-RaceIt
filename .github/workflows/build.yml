@@ -1,0 +1,46 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the MSYS2 toolchain (clang, lld, CMake, Ninja)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\msys64\usr\bin\pacman.exe')) {
+            choco install msys2 -y --no-progress --params '/NoUpdate /InstallDir:C:\msys64'
+          }
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed `
+            mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld `
+            mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build, unit tests and render tests (software rendering)
+        shell: pwsh
+        run: .\tools\build.ps1 -Test -Warp
+
+      - name: Upload the game
+        uses: actions/upload-artifact@v4
+        with:
+          name: DrawIt-RaceIt-windows
+          path: |
+            build/release/DrawIt-RaceIt.exe
+            build/release/data/
+
+      - name: Upload render test images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-tests
+          path: out/render-tests/*.png
+          if-no-files-found: ignore
