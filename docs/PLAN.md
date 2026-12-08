@@ -9,7 +9,7 @@ Decisions you made (2026-12-02):
 - **Scope now: Windows only.** iPhone and Android are planned below, but nothing is built for them yet. The engine is still split into a portable core and a platform layer from day one, so the ports are cheap later.
 - **No WebView2.** All menus and the editor are drawn by our own UI code. The installer therefore has no WebView2 check.
 - **Repo:** `https://github.com/User-beta/DrawIt-RaceIt`. It is private today (404 without login) and currently holds only `README.md`. You will make it **public**; releases, update files and, later, the AltStore source live in it. License: `NWorks. All rights reserved.`, as in train-organizer.
-- **Online:** offline-first. A server (leaderboards, multiplayer) is a later, optional phase.
+- **Online:** offline-first. LAN multiplayer comes right after 3D driving (phase 4b, no server needed). An internet server (leaderboards, internet rooms) is a later, optional phase.
 - **Assumed:** a free game with no shop, coins, loot packs or payments. Cars and extras unlock by playing.
 
 This planning session writes no game code. After you approve: clone the repo to `Documents\! Claude Code\DrawIt-RaceIt`, put this plan in it as `docs/PLAN.md`, and save the decisions to memory. Commit or push only when you say so.
@@ -124,11 +124,27 @@ Each phase ends with a version bump, a GitHub release and an in-game update to i
 | 1 | **Engine core** | base/math/io (JSON), Win32 platform (DPI, fullscreen, resize), D3D11 backend, DirectWrite glyph atlas, UI toolkit + theme, input actions + XInput, XAudio2 mixer, logging, test runner | UI demo screen at 100 % and 175 %; tests pass |
 | 2 | **Release pipeline** | C# installer/uninstaller, `update.json` + signature, in-game updater, CI release job, `docs/RELEASING.md` | Install v0.0.1, publish v0.0.2, the game updates itself and relaunches as 0.0.2; uninstall is clean |
 | 3 | **Track drawing** | 2D editor: pan/zoom, freehand + dots, undo/redo, clear, reverse, length/width/smoothing, kart mode, 6 generators (GP, flowing, technical, street, oval, kart), rally A-to-B stages, save/load, share codes | Draw → valid closed spline at the target length; a share code round-trips byte-identical |
-| 4 | **3D + driving MVP** → **v0.1 "playable"** | Track/terrain mesh, sky, shadows, procedural textures, chase/cockpit/TV/free cameras, 120 Hz physics, keyboard + pad, lap/sector timing, best-lap ghost, HUD, pause menu, engine sound | Draw a track and drive it within seconds; the headless lap test is deterministic |
+| 4 | **3D + driving MVP** → **v0.1 "playable"** | Track/terrain mesh, sky, shadows, procedural textures, chase/cockpit/TV/free cameras, 120 Hz physics (fixed step, deterministic, driven only by per-tick inputs so it is ready for LAN play), keyboard + pad, lap/sector timing, best-lap ghost, HUD, pause menu, engine sound | Draw a track and drive it within seconds; the headless lap test is deterministic |
+| 4b | **LAN multiplayer** | Up to 8 players on the local network: games found automatically, host/join, lobby (circuit or drawn track, laps, ready, chat), synced start lights, race, results, rematch. Design in [LAN multiplayer](#lan-multiplayer-phase-4b) | 4 players on 2+ PCs finish a 3-lap race on a real circuit and on a drawn track; smooth with 100 ms simulated lag and 2 % loss; the headless 2-client race test passes |
 | 5 | **Track studio** | Heights profile editor + jumps + water, per-corner banking, run-off types + painting, kerb styles/colours, barrier types/distance, bridges/tunnels, barrier-jump toggle, start/pit/sector/DRS placement, scenery looks + landscapes + our own props, Sculpt-ground terrain brush in 3D, image trace, graphics presets | Every editor option is visible in 3D and saved/loaded |
 | 6 | **Racing** | AI (0–20 cars, ability), race weekend (practice/qualifying/race, grid options), start lights + launch, standings, flags, safety car, DRS, slipstream, damage, tyre compounds/wear, pit stops, weather (rain grip + visuals), results, championships, **offline daily challenge** (track seeded by date, so everyone gets the same one without a server), time attack, replays | A 20-car race on a generated track finishes without stuck AI |
 | 7 | **Cars & garage** | Our own roster (~15 cars in classes), unlocks by playing, tuning (power, weight, gearing, grip, aero, brakes, suspension), paint; **Car Builder** (side/top profile dots → lofted body, wheels, parts, paint/decals; physics comes from a chosen chassis archetype so looks never break balance); car share codes | Build a car, race it, share it via a code |
 | 8 | **Controls & polish** | Rebinding UI, generic HID pads, wheels with DirectInput force feedback + calibration, on-screen help/manual, English + Hungarian text, accessibility (colour-blind-safe kerbs/HUD, reduced motion), performance pass | Plays well with keyboard, pad and wheel at 60 fps on modest hardware |
+
+## LAN multiplayer (phase 4b)
+
+Decided 2026-12-08: planned now, built right after 3D driving works (phase 4), so it is tested with real cars. All our own code over the OS sockets; no networking library.
+
+- **Transport:** UDP through a small `plat::net_*` layer (Winsock on Windows; the same BSD-socket calls later serve iPhone and Android, so phones and PCs on one network can race each other).
+- **Finding games:** a hosting game sends a small beacon by UDP broadcast once a second (game name, host name, circuit, players, free slots, game version). Others list what they hear. Joining by IP address is the fallback for networks that block broadcast.
+- **Protocol:** our own thin layer on UDP with two channels: reliable and ordered (lobby, chat, track data, race events), with acks and resends; and unreliable (inputs and car states). Every packet carries a protocol version and a session token; a different game version gets a clear "update to play together" message.
+- **Who decides:** the host is a player and owns the truth. Clients send their inputs (steer, throttle, brake, gear, sequence number) every tick. The host runs the 120 Hz physics for all cars, including collisions, lap timing and penalties, and sends compact car states about 30 times a second.
+- **Smooth driving:** each client predicts its own car from its own inputs and corrects to the host's state when it arrives; other cars are shown about 100 ms in the past, interpolated between states. Small corrections are blended over a few frames instead of snapping.
+- **Lobby:** the host picks one of the 34 circuits or a drawn track (track data is sent compressed over the reliable channel, checked by hash), laps and car class; players pick name, car and paint, mark ready, and chat. The host starts the race when everyone is ready.
+- **Race:** the host times the start lights for everyone; standings and results come from the host; rematch keeps the lobby together.
+- **Dropping out:** a player who disconnects is removed from the race (shown in results as DNF); if the host leaves, the race ends for everyone (no host hand-over in the first version).
+- **Windows firewall:** the first time someone hosts, Windows asks to allow the game on private networks. The game explains this beforehand; the per-user installer cannot add a firewall rule without admin rights.
+- **Testing:** two copies on one PC over loopback; `--net-host` / `--net-join <address>` command line options; headless bot clients for an automated race test; a `--net-sim <lag ms> <loss %>` switch to add lag and packet loss.
 
 ## Future phases (planned only, not built now)
 
@@ -147,7 +163,7 @@ Each phase ends with a version bump, a GitHub release and an in-game update to i
   - Our own small server, on a host you choose.
   - Daily challenge leaderboards with server-side lap validation (sector order, speed bounds, cut detection).
   - Ghost downloads.
-  - Rooms with a host code and UDP state sync for multiplayer.
+  - Rooms with a host code for internet multiplayer, reusing the LAN protocol (phase 4b) with the server only relaying and introducing players.
 - **Maybe later:** track export to PC sims (Assetto Corsa and BeamNG formats).
 
 ## Critical files to create first (Phase 0–2)
