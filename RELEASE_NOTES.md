@@ -1,5 +1,11 @@
 # Release notes
 
+## DrawIt-RaceIt 0.0.3
+
+- New: the game updates itself. It checks for a new version when it starts (you can turn this off in Settings), shows what's new, downloads it and restarts as the new version.
+- Settings > Updates has a working "Check for updates" button.
+- Updates are signed and checked before they are installed; a damaged or changed download is never used.
+
 ## DrawIt-RaceIt 0.0.2
 
 - New: Circuits. 34 real-world layouts to browse: the 24 venues of the 2027 world tour, the Nürburg GP circuit and Nordschleife, and eight classic European circuits.

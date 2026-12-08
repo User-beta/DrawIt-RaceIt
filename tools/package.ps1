@@ -6,7 +6,10 @@
 #   .\tools\package.ps1 -Test      also install silently into a temporary folder, start the installed
 #                                  game for a render test, and uninstall again
 #   .\tools\package.ps1 -NoBuild   package the existing build\release output
+#   .\tools\package.ps1 -Version 1.2.3 -OutDir <folder>   package a test copy as another version
 param(
+    [string]$Version = '',
+    [string]$OutDir = '',
     [switch]$Test,
     [switch]$NoBuild,
     [switch]$Warp
@@ -14,21 +17,24 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path $PSScriptRoot -Parent
-$version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
+$override = $Version
+$version = if ($override) { $override } else { (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() }
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must look like 1.2.3 (found '$version')" }
 
 if (-not $NoBuild) {
     $buildArgs = @{}
+    if ($override) { $buildArgs.Version = $override }
     if ($Test) { $buildArgs.Test = $true }
     if ($Warp) { $buildArgs.Warp = $true }
     & (Join-Path $PSScriptRoot 'build.ps1') @buildArgs
     if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 }
 
-$release = Join-Path $root 'build\release'
-$work = Join-Path $root 'build\package'
+$suffix = if ($override) { "-$override" } else { '' }
+$release = Join-Path $root "build\release$suffix"
+$work = Join-Path $root "build\package$suffix"
 $stage = Join-Path $work 'stage'
-$dist = Join-Path $root 'dist'
+$dist = if ($OutDir) { $OutDir } else { Join-Path $root 'dist' }
 foreach ($d in @($work, $dist)) { New-Item -ItemType Directory -Force $d | Out-Null }
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null

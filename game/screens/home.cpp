@@ -6,6 +6,7 @@
 
 #include "../game.h"
 #include "../track_library.h"
+#include "../updater.h"
 #include "version.h"
 
 namespace {
@@ -231,7 +232,29 @@ void screen_home(Rect area) {
     Rect quit = cut_left(&foot, ui::pt(120));
     if (ui::button(ui::make_id("quit"), quit, "Quit", ui::ButtonKind::Ghost, true, ui::Icon::Power)) plat::request_quit();
     cut_left(&foot, ui::pt(12));
-    ui::text(foot, "v" DRAWIT_VERSION "  \xC2\xB7  early build", font::UI, ui::SIZE_SMALL, t.faint);
+    {
+        // An update found by the automatic check: one button that downloads it, then restarts into it.
+        UpdateState us = updater_state();
+        if (us == UpdateState::Available || us == UpdateState::Downloading || us == UpdateState::Ready) {
+            Rect ub = cut_left(&foot, Min(foot.w, ui::pt(230)));
+            cut_left(&foot, ui::pt(12));
+            StrBuf label;
+            if (us == UpdateState::Available) {
+                label = str_format("Update to %s", updater_info().version.c_str());
+                if (ui::button(ui::make_id("home_update"), ub, label.str(), ui::ButtonKind::Primary, true, ui::Icon::Download)) {
+                    if (updater_installed_copy()) updater_download();
+                    else updater_open_download_page();
+                }
+            } else if (us == UpdateState::Downloading) {
+                f32 p = updater_progress();
+                label = p >= 0 ? str_format("Downloading %d%%", (int)(p * 100)) : str_copy("Downloading");
+                ui::button(ui::make_id("home_update"), ub, label.str(), ui::ButtonKind::Primary, false, ui::Icon::Download);
+            } else if (ui::button(ui::make_id("home_update"), ub, "Restart to update", ui::ButtonKind::Primary, true, ui::Icon::Refresh)) {
+                updater_install();
+            }
+        }
+    }
+    if (foot.w >= ui::pt(110)) ui::text(foot, "v" DRAWIT_VERSION "  \xC2\xB7  early build", font::UI, ui::SIZE_SMALL, t.faint);
 
     if (!narrow) {
         Rect hint = cut_bottom(&art, ui::pt(24));

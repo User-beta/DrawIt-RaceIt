@@ -4,6 +4,11 @@ project(DrawItRaceIt LANGUAGES C CXX RC)
 # ---- Version from the VERSION file
 file(READ "${CMAKE_SOURCE_DIR}/VERSION" DRAWIT_VERSION)
 string(STRIP "${DRAWIT_VERSION}" DRAWIT_VERSION)
+# Test builds of another version (the update test builds a "newer" copy): -DDRAWIT_VERSION_OVERRIDE=1.2.3
+set(DRAWIT_VERSION_OVERRIDE "" CACHE STRING "Build as this version instead of the VERSION file (tests only)")
+if(DRAWIT_VERSION_OVERRIDE)
+    set(DRAWIT_VERSION "${DRAWIT_VERSION_OVERRIDE}")
+endif()
 if(NOT DRAWIT_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
     message(FATAL_ERROR "VERSION must look like 1.2.3 (found '${DRAWIT_VERSION}')")
 endif()
@@ -36,6 +41,7 @@ add_compile_definitions(UNICODE _UNICODE)
 # ---- Portable core (no operating system headers)
 add_library(drawit_core STATIC
     engine/base/base.cpp
+    engine/base/sha256.cpp
     engine/math/math.cpp
     engine/io/json.cpp
 )
@@ -68,12 +74,14 @@ add_executable(DrawIt-RaceIt WIN32
     platform/win32/win32_audio.cpp
     platform/win32/win32_gamepad.cpp
     platform/win32/win32_image.cpp
+    platform/win32/win32_net.cpp
+    game/updater.cpp
     res/app.rc
 )
 target_include_directories(DrawIt-RaceIt PRIVATE "${CMAKE_BINARY_DIR}/generated" "${CMAKE_SOURCE_DIR}/res")
 target_link_options(DrawIt-RaceIt PRIVATE -municode)
 target_link_libraries(DrawIt-RaceIt PRIVATE drawit_engine
-    d3d11 dxgi dwrite windowscodecs ole32 shell32 user32 gdi32 winmm uuid)
+    d3d11 dxgi dwrite windowscodecs ole32 shell32 user32 gdi32 winmm uuid winhttp bcrypt)
 # Game data next to the exe. Runs on every build (not only when the exe is relinked), and starts
 # from an empty folder so files removed from data\ do not linger in the build.
 add_custom_target(drawit_data ALL

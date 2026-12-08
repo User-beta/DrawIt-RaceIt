@@ -1,0 +1,67 @@
+name: Release
+
+# Pushing a tag like v0.0.3 builds, tests and publishes that version as a GitHub release. Installed
+# games find it through the signed update.json attached to the newest release. See docs/RELEASING.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check that the tag matches VERSION
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} does not match VERSION ($v)" }
+          if (-not (Select-String -Path RELEASE_NOTES.md -Pattern "^## DrawIt-RaceIt $([regex]::Escape($v))$" -Quiet)) {
+            throw "RELEASE_NOTES.md has no section for $v"
+          }
+
+      - name: Install the MSYS2 toolchain (clang, lld, CMake, Ninja)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\msys64\usr\bin\pacman.exe')) {
+            choco install msys2 -y --no-progress --params '/NoUpdate /InstallDir:C:\msys64'
+          }
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed `
+            mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld `
+            mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build, tests, installer, and an install / run / uninstall test (software rendering)
+        shell: pwsh
+        run: .\tools\package.ps1 -Test -Warp
+
+      - name: Sign update.json
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if (-not $env:UPDATE_SIGNING_KEY) { throw 'The repository secret UPDATE_SIGNING_KEY is missing (see docs/RELEASING.md)' }
+          $v = (Get-Content VERSION -Raw).Trim()
+          .\tools\make-update-json.ps1 -Setup "dist\DrawIt-RaceIt-Setup-$v.exe"
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          $notes = @(); $inside = $false
+          foreach ($l in Get-Content RELEASE_NOTES.md -Encoding UTF8) {
+            if ($l -match '^## ') { if ($inside) { break }; $inside = $true; continue }
+            if ($inside) { $notes += $l }
+          }
+          $notes += '', 'Download **DrawIt-RaceIt-Setup** to install, or the portable zip to run without installing. Installed copies update themselves.'
+          Set-Content -Path notes.md -Value $notes -Encoding utf8
+          gh release create "v$v" --title "DrawIt-RaceIt $v" --notes-file notes.md --latest `
+            "dist/DrawIt-RaceIt-Setup-$v.exe" "dist/DrawIt-RaceIt-$v-portable.zip" `
+            dist/update.json dist/update.json.sig
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

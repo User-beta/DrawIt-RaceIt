@@ -213,3 +213,44 @@ TEST(rect_cut_layout) {
     Rect big = cut_left(&r, 1000);  // clamps
     CHECK(big.w == 70 && r.w == 0);
 }
+
+#include "../engine/base/sha256.h"
+#include "../engine/base/version.h"
+
+static bool sha_is(Str text, const char* hex) {
+    u8 d[32];
+    char h[65];
+    sha256(text.ptr, text.len, d);
+    sha256_hex(d, h);
+    return str_eq(h, hex);
+}
+
+TEST(sha256_known_answers) {
+    CHECK(sha_is("", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+    CHECK(sha_is("abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    CHECK(sha_is("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+                 "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"));
+    // One million 'a', fed in uneven pieces.
+    Sha256 h;
+    char chunk[997];
+    for (char& c : chunk) c = 'a';
+    usize left = 1000000;
+    while (left) {
+        usize n = Min(left, sizeof(chunk));
+        h.update(chunk, n);
+        left -= n;
+    }
+    u8 d[32];
+    char hex[65];
+    h.finish(d);
+    sha256_hex(d, hex);
+    CHECK(str_eq(hex, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"));
+}
+
+TEST(version_order) {
+    Version a, b;
+    CHECK(version_parse("0.0.2", &a) && version_parse("0.0.10", &b));
+    CHECK(version_compare(a, b) < 0 && version_compare(b, a) > 0 && version_compare(a, a) == 0);
+    CHECK(version_parse("1.0.0", &b) && version_compare(a, b) < 0);
+    CHECK(!version_parse("1.0", &a) && !version_parse("1.0.0.0", &a) && !version_parse("1..0", &a) && !version_parse("v1.0.0", &a));
+}

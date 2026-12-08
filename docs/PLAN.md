@@ -58,7 +58,7 @@ DrawIt-RaceIt/
   platform/ios/ platform/android/   (future – empty placeholders with README)
   shaders/hlsl/    (msl/ and glsl/ later)
   installer/       C# setup + uninstaller (payload = game exe + data)
-  tools/           build.ps1, package.ps1, sign-update.ps1, dev helpers
+  tools/           build.ps1, package.ps1, make-update-json.ps1, test-update.ps1, dev helpers
   tests/           own test runner + golden data
   docs/            PLAN.md, ARCHITECTURE.md, TRACK-FORMAT.md, RELEASING.md, MOBILE.md
   .github/workflows/build.yml
@@ -101,13 +101,13 @@ DrawIt-RaceIt/
   2. Build, then run the unit tests, the headless drive test and a render test (D3D11 **WARP** software rendering works on CI).
   3. Build the installer.
   4. Upload the artifacts.
-  5. On `main`, when `VERSION` has no matching tag yet, `gh release create v<ver>` in DrawIt-RaceIt (built-in `GITHUB_TOKEN`, `contents: write`). The release holds `DrawIt-RaceIt-Setup-<ver>.exe`, `DrawIt-RaceIt-<ver>-portable.zip`, `update.json` and `update.json.sig`.
-- **`update.json`** contains the version, minimum updater version, notes, asset name, size and SHA-256. It is signed with an **ECDSA P-256** key: the private key is a GitHub secret (`UPDATE_SIGNING_KEY`), and `tools/sign-update.ps1` signs with .NET's built-in ECDsa. The public key is compiled into the game.
+  5. Releases come from `.github/workflows/release.yml`: pushing a tag `v<ver>` that matches `VERSION` runs the same build and tests, signs `update.json`, and runs `gh release create v<ver>` (built-in `GITHUB_TOKEN`, `contents: write`); see `docs/RELEASING.md`. The release holds `DrawIt-RaceIt-Setup-<ver>.exe`, `DrawIt-RaceIt-<ver>-portable.zip`, `update.json` and `update.json.sig`.
+- **`update.json`** contains the version, date, notes, Setup address, size and SHA-256. It is signed with an **ECDSA P-256** key: the private key is a GitHub secret (`UPDATE_SIGNING_KEY`), and `tools/make-update-json.ps1` signs with .NET's built-in ECDsa (`tools/make-signing-key.ps1` made the key). The public key is compiled into the game.
 - **In-game updater (C++, WinHTTP + BCrypt):**
-  - At start (at most every 6 h) and from Settings → "Check for updates", it fetches `https://github.com/User-beta/DrawIt-RaceIt/releases/latest/download/update.json`. That URL is a redirect, not the API, so there is no rate limit.
+  - At every start (can be turned off) and from Settings → "Check for updates", it fetches `https://github.com/User-beta/DrawIt-RaceIt/releases/latest/download/update.json`. That URL is a redirect, not the API, so there is no rate limit.
   - It verifies the signature and compares versions, then shows "What's new".
-  - It downloads the Setup to `%TEMP%` and checks its SHA-256.
-  - It runs `Setup.exe /S /update <pid>`, which waits for the game to exit, installs in place and relaunches.
+  - It downloads the Setup to the save folder's `updates\` and checks its size and SHA-256 (old downloads are deleted at the next start).
+  - It runs `Setup.exe /S /WAIT=<pid> /LAUNCH`, which waits for the game to exit, installs in place and relaunches.
 - **Installer:**
   - Installs per user by default to `%LOCALAPPDATA%\Programs\DrawIt-RaceIt`, so updates never need admin rights. An all-users option is available.
   - Creates a Start-menu shortcut (desktop shortcut optional), an Uninstall entry, and a `.drawit` file association.

@@ -386,7 +386,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     args.count = (i32)argv.count;
     args.values = argv.data;
 
-    g.headless = args.has("--render-test") || args.has("--headless");
+    g.headless = args.has("--render-test") || args.has("--headless") || args.has("--update-test") ||
+                 args.has("--version-report");
     if (g.headless || args.has("--console")) {
         if (AttachConsole(ATTACH_PARENT_PROCESS)) {
             freopen("CONOUT$", "w", stdout);
@@ -433,6 +434,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     timeBeginPeriod(1);
+
+    {
+        i32 code = 0;
+        if (game_command_line(args, &code)) return code;
+    }
 
     i32 width = 1280, height = 760;
     bool warp = args.has("--warp");

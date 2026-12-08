@@ -41,6 +41,27 @@ struct Mutex {
 void mutex_init(Mutex* m);
 void mutex_lock(Mutex* m);
 void mutex_unlock(Mutex* m);
+// Starts a background thread that runs fn(user) and then ends by itself.
+bool thread_start(void (*fn)(void* user), void* user);
+
+// ---- Processes
+u32 process_id();
+// Starts another program (args already quoted as needed). Does not wait for it.
+bool run_program(Str exe, Str args);
+
+// ---- Web (HTTPS downloads; redirects are followed)
+struct HttpProgress {
+    volatile i64 received = 0;   // bytes so far
+    volatile i64 total = -1;     // from Content-Length, -1 if unknown
+    volatile bool cancel = false;
+};
+enum class HttpResult { Ok, Cancelled, NetworkError, HttpError, TooLarge };
+// GET url into out. status gets the HTTP status code (0 if no answer). max_bytes guards memory.
+HttpResult http_get(Str url, Array<u8>* out, i32* status, HttpProgress* progress, i64 max_bytes);
+
+// ---- Signatures: ECDSA P-256 with SHA-256 over the message, signature as r||s (64 bytes),
+// public key as X||Y (64 bytes). Used to trust update.json.
+bool verify_p256(const u8 public_key[64], const void* message, usize size, const u8 signature[64]);
 
 // ---- Window and app
 void window_set_title(Str title);
@@ -98,3 +119,6 @@ void game_frame(f64 dt);   // update and draw one frame into the current back bu
 void game_shutdown();
 // Headless runs (render tests): the game renders frames and returns an exit code when done.
 bool game_headless_done(i32* exit_code);
+// Command-line jobs that need no window (for example the update test). Returns true when it handled
+// the run; the process then exits with *exit_code.
+bool game_command_line(const AppArgs& args, i32* exit_code);

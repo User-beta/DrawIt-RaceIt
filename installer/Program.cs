@@ -43,6 +43,7 @@ namespace DrawItSetup
         public bool Launch;      // silent mode: start the game afterwards (used by the in-game updater)
         public bool Purge;       // uninstall: also delete settings and saves
         public int WaitPid;      // wait for this process to exit first (used by the in-game updater)
+        public string LaunchArgs = "";  // /ARGS="...": command line for the game started by /LAUNCH
         public bool? AllUsers;
         public bool? StartMenu;
         public bool? Desktop;
@@ -74,6 +75,7 @@ namespace DrawItSetup
                     if (int.TryParse(s.Substring(6), out pid)) a.WaitPid = pid;
                 }
                 else if (u.StartsWith("/D=")) a.Dir = s.Substring(3).Trim().Trim('"');
+                else if (u.StartsWith("/ARGS=")) a.LaunchArgs = s.Substring(6).Trim();
             }
             return a;
         }
@@ -161,7 +163,9 @@ namespace DrawItSetup
         }
 
         /// <summary>Starts the installed game as the normal user.</summary>
-        public static void LaunchGame(string dir)
+        public static void LaunchGame(string dir) { LaunchGame(dir, ""); }
+
+        public static void LaunchGame(string dir, string args)
         {
             string exe = Path.Combine(dir, Product.ExeName);
             try
@@ -169,7 +173,7 @@ namespace DrawItSetup
                 if (IsAdmin)
                     Process.Start(new ProcessStartInfo("explorer.exe", "\"" + exe + "\"") { UseShellExecute = false });
                 else
-                    Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = dir });
+                    Process.Start(new ProcessStartInfo(exe, args ?? "") { UseShellExecute = true, WorkingDirectory = dir });
             }
             catch (Exception ex)
             {
@@ -225,7 +229,7 @@ namespace DrawItSetup
                 if (!Installer.CloseRunningApp(o.InstallDir, true, null)) return 1;
                 new Installer(Log.Write, null).Install(o);
                 Log.Write("Install finished.");
-                if (a.Launch) Program.LaunchGame(o.InstallDir);
+                if (a.Launch) Program.LaunchGame(o.InstallDir, a.LaunchArgs);
                 return 0;
             }
             catch (Exception ex)

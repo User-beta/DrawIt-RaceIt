@@ -7,6 +7,7 @@
 #include "../game.h"
 #include "../settings.h"
 #include "../theme.h"
+#include "../updater.h"
 #include "version.h"
 
 namespace {
@@ -186,9 +187,51 @@ f32 page_about(Rect content) {
     section_title(&content, "Updates");
     ui::toggle(ui::make_id("check_updates"), next_row(&content, 52), "Check for updates when the game starts", &s.check_updates);
     Rect b = next_row(&content, 48);
-    ui::button(ui::make_id("check_now"), Rect(b.x + ui::pt(10), b.y, ui::pt(240), b.h), "Check for updates",
-               ui::ButtonKind::Secondary, false, ui::Icon::Refresh);
-    ui::text(Rect(b.x + ui::pt(266), b.y, b.w - ui::pt(266), b.h), "Arrives with the next update.", font::UI, ui::SIZE_SMALL, t.dim);
+    Rect act = Rect(b.x + ui::pt(10), b.y, ui::pt(240), b.h);
+    Rect msg_r = Rect(b.x + ui::pt(266), b.y, b.w - ui::pt(266), b.h);
+    UpdateState us = updater_state();
+    const UpdateInfo& ui_info = updater_info();
+    StrBuf label;
+    switch (us) {
+        case UpdateState::Available:
+            if (updater_installed_copy()) {
+                label = str_format("Download %s", ui_info.version.c_str());
+                if (ui::button(ui::make_id("update_dl"), act, label.str(), ui::ButtonKind::Primary, true, ui::Icon::Download)) updater_download();
+            } else {
+                label = str_format("Get %s", ui_info.version.c_str());
+                if (ui::button(ui::make_id("update_page"), act, label.str(), ui::ButtonKind::Primary, true, ui::Icon::Globe))
+                    updater_open_download_page();
+            }
+            break;
+        case UpdateState::Downloading:
+            ui::button(ui::make_id("update_dl"), act, "Downloading", ui::ButtonKind::Primary, false, ui::Icon::Download);
+            break;
+        case UpdateState::Ready:
+            if (ui::button(ui::make_id("update_go"), act, "Restart and update", ui::ButtonKind::Primary, true, ui::Icon::Refresh))
+                updater_install();
+            break;
+        default:
+            if (ui::button(ui::make_id("check_now"), act, "Check for updates", ui::ButtonKind::Secondary,
+                           us != UpdateState::Checking, ui::Icon::Refresh))
+                updater_check();
+            break;
+    }
+    StrBuf msg;
+    updater_message(&msg);
+    if (us == UpdateState::Available && !updater_installed_copy()) msg.append(" This copy was not installed, so get it from the download page.");
+    if (us == UpdateState::Downloading) {
+        f32 p = updater_progress();
+        ui::progress_bar(Rect(msg_r.x, msg_r.y + msg_r.h * 0.5f - ui::pt(4), Min(msg_r.w, ui::pt(320)), ui::pt(8)), Max(p, 0.0f));
+    } else {
+        ui::text_wrapped(msg_r, msg.str(), font::UI, ui::SIZE_SMALL, us == UpdateState::Failed ? t.soft : t.dim);
+    }
+    if ((us == UpdateState::Available || us == UpdateState::Downloading || us == UpdateState::Ready) && ui_info.notes.count) {
+        ui::text(cut_top(&content, ui::pt(26)), "What's new:", font::UI, ui::SIZE_SMALL, t.soft);
+        for (u32 i = 0; i < Min((u32)ui_info.notes.count, 6u); i++) {
+            StrBuf line = str_format("â¢  %s", ui_info.notes[i].c_str());
+            ui::text_wrapped(cut_top(&content, ui::pt(24)), line.str(), font::UI, ui::SIZE_SMALL, t.dim);
+        }
+    }
     cut_top(&content, ui::pt(12));
 
     section_title(&content, "Your files");

@@ -5,7 +5,9 @@
 #   .\tools\build.ps1 -Test        build, then run the unit tests and a headless render test
 #   .\tools\build.ps1 -Run         build and start the game
 #   .\tools\build.ps1 -Clean       delete the build folder first
+#   .\tools\build.ps1 -Version 1.2.3   build as another version into build\release-1.2.3 (update test)
 param(
+    [string]$Version = '',
     [switch]$Debug,
     [switch]$Test,
     [switch]$Run,
@@ -23,10 +25,10 @@ $env:PATH = "$ucrt;$env:PATH"
 
 $root = Split-Path $PSScriptRoot -Parent
 $type = if ($Debug) { 'Debug' } else { 'Release' }
-$build = Join-Path $root ('build\' + $type.ToLower())
+$build = Join-Path $root ('build\' + $type.ToLower() + $(if ($Version) { "-$Version" } else { '' }))
 if ($Clean -and (Test-Path $build)) { Remove-Item -Recurse -Force $build }
 
-cmake -S $root -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$type" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_RC_COMPILER=windres
+cmake -S $root -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$type" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_RC_COMPILER=windres "-DDRAWIT_VERSION_OVERRIDE=$Version"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 cmake --build $build
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -48,7 +50,8 @@ if ($Test) {
         @{ name = 'gallery-light';  args = @('--screen', 'gallery', '--size', '1280x720', '--scale', '1', '--theme', '1') },
         @{ name = 'home-neon-small'; args = @('--screen', 'home', '--size', '960x600', '--scale', '1', '--theme', '2') },
         @{ name = 'circuits-100';   args = @('--screen', 'tracks', '--track', 'montecarlo', '--size', '1280x720', '--scale', '1') },
-        @{ name = 'circuits-175';   args = @('--screen', 'tracks', '--track', 'nordschleife', '--size', '2240x1260', '--scale', '1.75') }
+        @{ name = 'circuits-175';   args = @('--screen', 'tracks', '--track', 'nordschleife', '--size', '2240x1260', '--scale', '1.75') },
+        @{ name = 'home-update-175'; args = @('--screen', 'home', '--size', '2240x1260', '--scale', '1.75', '--update-preview', '0.0.4') }
     )
     $failed = 0
     foreach ($c in $cases) {

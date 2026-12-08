@@ -12,6 +12,7 @@
 #include "settings.h"
 #include "theme.h"
 #include "track_library.h"
+#include "updater.h"
 #include "version.h"
 
 namespace {
@@ -153,6 +154,7 @@ bool game_init(const AppArgs& args) {
     apply_theme();
     settings_apply();
     plat::window_set_title("DrawIt-RaceIt");
+    updater_init(args);
 
     Str screen = args.value("--screen", "home");
     if (str_eq(screen, "settings")) go_to(ScreenId::Settings);
@@ -240,6 +242,8 @@ void game_shutdown() {
     font::shutdown();
     draw2d::shutdown();
 }
+
+bool game_command_line(const AppArgs& args, i32* exit_code) { return updater_command_line(args, exit_code); }
 
 bool game_headless_done(i32* exit_code) {
     if (!g.test.active) {
