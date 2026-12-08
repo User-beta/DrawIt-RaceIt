@@ -1,0 +1,51 @@
+{
+ "format": "drawit-track-index",
+ "version": 1,
+ "attribution": "Circuit layouts: map data © OpenStreetMap contributors, available under the Open Database Licence (ODbL)",
+ "groups": [
+  {
+   "id": "world2027",
+   "name": "World tour 2027"
+  },
+  {
+   "id": "classic",
+   "name": "Classic Europe"
+  }
+ ],
+ "tracks": [
+  "sakhir",
+  "jeddah",
+  "melbourne",
+  "suzuka",
+  "shanghai",
+  "miami",
+  "montreal",
+  "montecarlo",
+  "portimao",
+  "silverstone",
+  "spielberg",
+  "francorchamps",
+  "mogyorod",
+  "monza",
+  "madrid",
+  "baku",
+  "istanbul",
+  "singapore",
+  "austin",
+  "mexicocity",
+  "saopaulo",
+  "lasvegas",
+  "lusail",
+  "abudhabi",
+  "nurburg_gp",
+  "nordschleife",
+  "imola",
+  "hockenheim",
+  "mugello",
+  "montmelo",
+  "zandvoort",
+  "brandshatch",
+  "lemans",
+  "lecastellet"
+ ]
+}

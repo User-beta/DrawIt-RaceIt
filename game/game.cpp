@@ -11,6 +11,7 @@
 #include "../engine/platform.h"
 #include "settings.h"
 #include "theme.h"
+#include "track_library.h"
 #include "version.h"
 
 namespace {
@@ -147,6 +148,7 @@ bool game_init(const AppArgs& args) {
     font::init();
     audio::init();
     sounds_init();
+    track_library_load();
     ui::set_sound_hook(sound_ui);
     apply_theme();
     settings_apply();
@@ -155,6 +157,10 @@ bool game_init(const AppArgs& args) {
     Str screen = args.value("--screen", "home");
     if (str_eq(screen, "settings")) go_to(ScreenId::Settings);
     else if (str_eq(screen, "gallery")) go_to(ScreenId::Gallery);
+    else if (str_eq(screen, "tracks")) {
+        if (args.has("--track")) tracks_select(args.value("--track"));
+        go_to(ScreenId::Tracks);
+    }
     else if (str_eq(screen, "soon")) show_coming_soon("Track editor", "Drawing tracks arrives in the next update.", ui::Icon::Pencil);
     g.fade = 1.0f;
 
@@ -204,6 +210,7 @@ void game_frame(f64 dt_) {
         case ScreenId::Settings: screen_settings(area); break;
         case ScreenId::Gallery: screen_gallery(area); break;
         case ScreenId::ComingSoon: screen_coming_soon(area); break;
+        case ScreenId::Tracks: screen_tracks(area); break;
     }
     if (g.fade < 1.0f) g.canvas.rect(area, color_alpha(ui::theme().bg_top, 1.0f - smoothstep(0, 1, g.fade)));
     if (settings().show_fps) draw_fps(area);

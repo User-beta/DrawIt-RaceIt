@@ -4,7 +4,7 @@
 #include "../engine/gfx/draw2d.h"
 #include "../engine/ui/ui.h"
 
-enum class ScreenId : u8 { Home, Settings, Gallery, ComingSoon };
+enum class ScreenId : u8 { Home, Settings, Gallery, ComingSoon, Tracks };
 
 struct ComingSoonInfo {
     const char* title = "";
@@ -23,6 +23,12 @@ void screen_home(Rect area);
 void screen_settings(Rect area);
 void screen_gallery(Rect area);
 void screen_coming_soon(Rect area);
+void screen_tracks(Rect area);
+
+struct TrackInfo;
+// Draws a circuit map fitted into r; car_s >= 0 shows a car at that distance along the lap.
+void draw_track_map(Rect r, const TrackInfo& t, f32 car_s, bool details);
+void tracks_select(Str id);
 
 // Common pieces
 void draw_background(Rect area, bool with_grid);

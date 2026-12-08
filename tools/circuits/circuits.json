@@ -1,0 +1,44 @@
+{
+  "_comment": "Real-world circuits built into the game. Layouts are extracted from OpenStreetMap by fetch_osm.py and build_tracks.py. Names are place names on purpose (no circuit or championship trademarks). length_m is the published lap length, used to pick the right loop out of the map data. direction is the racing direction seen from above: cw = clockwise, ccw = anticlockwise.",
+  "groups": [
+    {"id": "world2027", "name": "World tour 2027"},
+    {"id": "classic", "name": "Classic Europe"}
+  ],
+  "circuits": [
+    {"id": "sakhir",        "group": "world2027", "round": 1,  "name": "Sakhir",          "country": "Bahrain",        "lat": 26.0325,  "lon": 50.5106,  "radius": 1800, "length_m": 5412,  "direction": "cw"},
+    {"id": "jeddah",        "group": "world2027", "round": 2,  "name": "Jeddah",          "country": "Saudi Arabia",   "lat": 21.6319,  "lon": 39.1044,  "radius": 2600, "length_m": 6174,  "direction": "ccw"},
+    {"id": "melbourne",     "group": "world2027", "round": 3,  "name": "Melbourne",       "country": "Australia",      "lat": -37.8497, "lon": 144.9680, "radius": 1800, "length_m": 5278,  "direction": "cw"},
+    {"id": "suzuka",        "group": "world2027", "round": 4,  "name": "Suzuka",          "country": "Japan",          "lat": 34.8431,  "lon": 136.5410, "radius": 1800, "length_m": 5807,  "direction": "figure8"},
+    {"id": "shanghai",      "group": "world2027", "round": 5,  "name": "Shanghai",        "country": "China",          "lat": 31.3389,  "lon": 121.2197, "radius": 1800, "length_m": 5451,  "direction": "cw"},
+    {"id": "miami",         "group": "world2027", "round": 6,  "name": "Miami Gardens",   "country": "United States",  "lat": 25.9581,  "lon": -80.2389, "radius": 1500, "length_m": 5412,  "direction": "ccw"},
+    {"id": "montreal",      "group": "world2027", "round": 7,  "name": "Montréal",  "country": "Canada",         "lat": 45.5005,  "lon": -73.5240, "radius": 2000, "length_m": 4361,  "direction": "cw"},
+    {"id": "montecarlo",    "group": "world2027", "round": 8,  "name": "Monte Carlo",     "country": "Monaco",         "lat": 43.7370,  "lon": 7.4240,   "radius": 1300, "length_m": 3337,  "direction": "cw"},
+    {"id": "portimao",      "group": "world2027", "round": 9,  "name": "Portimão",   "country": "Portugal",       "lat": 37.2270,  "lon": -8.6267,  "radius": 1600, "length_m": 4653,  "direction": "cw"},
+    {"id": "silverstone",   "group": "world2027", "round": 10, "name": "Silverstone",     "country": "United Kingdom", "lat": 52.0730,  "lon": -1.0160,  "radius": 2000, "length_m": 5891,  "direction": "cw"},
+    {"id": "spielberg",     "group": "world2027", "round": 11, "name": "Spielberg",       "country": "Austria",        "lat": 47.2197,  "lon": 14.7647,  "radius": 1500, "length_m": 4318,  "direction": "cw"},
+    {"id": "francorchamps", "group": "world2027", "round": 12, "name": "Francorchamps",   "country": "Belgium",        "lat": 50.4372,  "lon": 5.9714,   "radius": 2600, "length_m": 7004,  "direction": "cw"},
+    {"id": "mogyorod",      "group": "world2027", "round": 13, "name": "Mogyoród",   "country": "Hungary",        "lat": 47.5810,  "lon": 19.2510,  "radius": 1500, "length_m": 4381,  "direction": "cw"},
+    {"id": "monza",         "group": "world2027", "round": 14, "name": "Monza",           "country": "Italy",          "lat": 45.6190,  "lon": 9.2840,   "radius": 2200, "length_m": 5793,  "direction": "cw"},
+    {"id": "madrid",        "group": "world2027", "round": 15, "name": "Madrid",          "country": "Spain",          "lat": 40.4660,  "lon": -3.6160,  "radius": 2200, "length_m": 5474,  "direction": "cw"},
+    {"id": "baku",          "group": "world2027", "round": 16, "name": "Baku",            "country": "Azerbaijan",     "lat": 40.3700,  "lon": 49.8450,  "radius": 2000, "length_m": 6003,  "direction": "ccw"},
+    {"id": "istanbul",      "group": "world2027", "round": 17, "name": "Istanbul",        "country": "Türkiye",   "lat": 40.9517,  "lon": 29.4050,  "radius": 1600, "length_m": 5338,  "direction": "ccw"},
+    {"id": "singapore",     "group": "world2027", "round": 18, "name": "Singapore",       "country": "Singapore",      "lat": 1.2914,   "lon": 103.8620, "radius": 1600, "length_m": 4940,  "direction": "ccw"},
+    {"id": "austin",        "group": "world2027", "round": 19, "name": "Austin",          "country": "United States",  "lat": 30.1328,  "lon": -97.6411, "radius": 1800, "length_m": 5513,  "direction": "ccw"},
+    {"id": "mexicocity",    "group": "world2027", "round": 20, "name": "Mexico City",     "country": "Mexico",         "lat": 19.4042,  "lon": -99.0907, "radius": 1800, "length_m": 4304,  "direction": "cw"},
+    {"id": "saopaulo",      "group": "world2027", "round": 21, "name": "São Paulo",  "country": "Brazil",         "lat": -23.7036, "lon": -46.6997, "radius": 1500, "length_m": 4309,  "direction": "ccw"},
+    {"id": "lasvegas",      "group": "world2027", "round": 22, "name": "Las Vegas",       "country": "United States",  "lat": 36.1160,  "lon": -115.1650,"radius": 2200, "length_m": 6201,  "direction": "ccw"},
+    {"id": "lusail",        "group": "world2027", "round": 23, "name": "Lusail",          "country": "Qatar",          "lat": 25.4900,  "lon": 51.4542,  "radius": 1600, "length_m": 5419,  "direction": "cw"},
+    {"id": "abudhabi",      "group": "world2027", "round": 24, "name": "Abu Dhabi",       "country": "United Arab Emirates", "lat": 24.4700, "lon": 54.6040, "radius": 1800, "length_m": 5281, "direction": "ccw"},
+
+    {"id": "nurburg_gp",    "group": "classic", "name": "Nürburg GP",          "country": "Germany",        "lat": 50.3330,  "lon": 6.9440,   "radius": 1800, "length_m": 5148,  "direction": "cw"},
+    {"id": "nordschleife",  "group": "classic", "name": "Nürburg Nordschleife", "country": "Germany",        "lat": 50.3530,  "lon": 6.9750,   "radius": 6500, "length_m": 20832, "direction": "cw"},
+    {"id": "imola",         "group": "classic", "name": "Imola",                   "country": "Italy",          "lat": 44.3439,  "lon": 11.7167,  "radius": 1600, "length_m": 4909,  "direction": "ccw"},
+    {"id": "hockenheim",    "group": "classic", "name": "Hockenheim",              "country": "Germany",        "lat": 49.3278,  "lon": 8.5656,   "radius": 1500, "length_m": 4574,  "direction": "cw"},
+    {"id": "mugello",       "group": "classic", "name": "Mugello",                 "country": "Italy",          "lat": 43.9975,  "lon": 11.3719,  "radius": 1500, "length_m": 5245,  "direction": "cw"},
+    {"id": "montmelo",      "group": "classic", "name": "Montmeló",           "country": "Spain",          "lat": 41.5700,  "lon": 2.2611,   "radius": 1500, "length_m": 4657,  "direction": "cw"},
+    {"id": "zandvoort",     "group": "classic", "name": "Zandvoort",               "country": "Netherlands",    "lat": 52.3888,  "lon": 4.5409,   "radius": 1400, "length_m": 4259,  "direction": "cw"},
+    {"id": "brandshatch",   "group": "classic", "name": "Brands Hatch",            "country": "United Kingdom", "lat": 51.3569,  "lon": 0.2631,   "radius": 1200, "length_m": 3908,  "direction": "cw"},
+    {"id": "lemans",        "group": "classic", "name": "Le Mans",                 "country": "France",         "lat": 47.9300,  "lon": 0.2050,   "radius": 6000, "length_m": 13626, "direction": "cw"},
+    {"id": "lecastellet",   "group": "classic", "name": "Le Castellet",            "country": "France",         "lat": 43.2506,  "lon": 5.7917,   "radius": 1800, "length_m": 5842,  "direction": "cw"}
+  ]
+}

@@ -1,0 +1,11 @@
+Built-in circuit layouts
+
+The circuit layouts in this folder (the *.json files) were extracted from OpenStreetMap by
+tools/circuits/build_tracks.py.
+
+Map data (c) OpenStreetMap contributors. The layouts are a derived database and are made available
+under the Open Database Licence (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/
+Details about the OpenStreetMap licence: https://www.openstreetmap.org/copyright
+
+The circuits are named after the places where they are. DrawIt-RaceIt is not affiliated with or
+endorsed by the circuits, their owners, or any racing series.

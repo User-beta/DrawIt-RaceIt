@@ -12,7 +12,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install the MSYS2 toolchain (clang, lld, CMake, Ninja)
         shell: pwsh
@@ -25,17 +25,17 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build, unit tests and render tests (software rendering)
+      - name: Build, tests, installer, and an install / run / uninstall test (software rendering)
         shell: pwsh
-        run: .\tools\build.ps1 -Test -Warp
+        run: .\tools\package.ps1 -Test -Warp
 
-      - name: Upload the game
+      - name: Upload the installer and the portable zip
         uses: actions/upload-artifact@v4
         with:
           name: DrawIt-RaceIt-windows
           path: |
-            build/release/DrawIt-RaceIt.exe
-            build/release/data/
+            dist/DrawIt-RaceIt-Setup-*.exe
+            dist/DrawIt-RaceIt-*-portable.zip
 
       - name: Upload render test images
         if: always()

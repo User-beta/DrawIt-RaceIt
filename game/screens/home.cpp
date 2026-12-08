@@ -2,7 +2,10 @@
 #include "../../engine/input/input.h"
 #include "../../engine/math/random.h"
 #include "../../engine/platform.h"
+#include <stdio.h>
+
 #include "../game.h"
+#include "../track_library.h"
 #include "version.h"
 
 namespace {
@@ -162,10 +165,12 @@ void screen_home(Rect area) {
     // Footer first, so the menu can use whatever height is left.
     Rect foot = cut_bottom(&left, ui::pt(44));
     cut_bottom(&left, ui::pt(16));
-    // Short windows: smaller logo, no tagline, lower menu buttons.
-    f32 full_need = ui::pt(170 + 36 + 22) + 4 * ui::pt(74) + 3 * ui::pt(12);
-    bool compact = left.h < full_need;
-    f32 gap = ui::pt(compact ? 8 : 12);
+    // Short windows: first the tagline goes, then the logo gets smaller; the buttons share the rest.
+    const u32 item_count = 5;
+    f32 menu_min = (f32)item_count * ui::pt(62) + (f32)(item_count - 1) * ui::pt(10);
+    bool show_tag = left.h >= ui::pt(170 + 58) + menu_min;
+    bool compact = left.h < ui::pt(170 + 10) + menu_min;
+    f32 gap = ui::pt(compact ? 8 : 10);
 
     // Logo
     Rect logo = cut_top(&left, ui::pt(compact ? 120 : 170));
@@ -183,7 +188,7 @@ void screen_home(Rect area) {
         wave[i] = Vec2(l2.x + x * uw, l2.bottom() + ui::pt(4) + sinf(x * 9.0f) * ui::pt(2.2f) + x * ui::pt(3));
     }
     cv->polyline(wave, 24, ui::pt(4), t.accent2, false);
-    if (!compact) {
+    if (show_tag) {
         Rect tag = cut_top(&left, ui::pt(36));
         ui::text(tag, "Sketch a circuit with your finger or mouse, then take it for a spin.", font::UI, 16, t.soft);
         cut_top(&left, ui::pt(22));
@@ -198,21 +203,25 @@ void screen_home(Rect area) {
         ui::Icon icon;
         bool primary;
     };
-    const Item items[] = {
+    char circuits_sub[64];
+    snprintf(circuits_sub, sizeof(circuits_sub), "%u real-world circuits to explore", track_count());
+    const Item items[item_count] = {
         {"Draw a track", "Sketch, shape and drive your own circuit", ui::Icon::Pencil, true},
+        {"Circuits", circuits_sub, ui::Icon::Globe, false},
         {"Quick race", "A fresh track and rivals in one tap", ui::Icon::Flag, false},
         {"Garage", "Your cars, paint and the car builder", ui::Icon::Car, false},
         {"Settings", "Display, sound and controls", ui::Icon::Gear, false},
     };
-    f32 item_h = Clamp((left.h - 3 * gap) / 4.0f, ui::pt(54), ui::pt(74));
-    for (u32 i = 0; i < ARRAY_COUNT(items); i++) {
+    f32 item_h = Clamp((left.h - (f32)(item_count - 1) * gap) / (f32)item_count, ui::pt(54), ui::pt(72));
+    for (u32 i = 0; i < item_count; i++) {
         Rect r = cut_top(&left, item_h);
         if (ui::menu_button(ui::make_id(items[i].title), r, items[i].icon, items[i].title, items[i].sub, items[i].primary)) {
             switch (i) {
                 case 0: show_coming_soon("Track editor", "Drawing your own circuits arrives in the next update. The game updates itself, so you will get it automatically.", ui::Icon::Pencil); break;
-                case 1: show_coming_soon("Quick race", "Racing against computer drivers is being built. It arrives after the track editor and the first drivable cars.", ui::Icon::Flag); break;
-                case 2: show_coming_soon("Garage", "Cars, paint and the car builder are on the way.", ui::Icon::Car); break;
-                case 3: go_to(ScreenId::Settings); break;
+                case 1: go_to(ScreenId::Tracks); break;
+                case 2: show_coming_soon("Quick race", "Racing against computer drivers is being built. It arrives after the track editor and the first drivable cars.", ui::Icon::Flag); break;
+                case 3: show_coming_soon("Garage", "Cars, paint and the car builder are on the way.", ui::Icon::Car); break;
+                case 4: go_to(ScreenId::Settings); break;
             }
         }
         cut_top(&left, gap);

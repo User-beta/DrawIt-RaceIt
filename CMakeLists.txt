@@ -59,6 +59,8 @@ add_executable(DrawIt-RaceIt WIN32
     game/screens/home.cpp
     game/screens/settings_screen.cpp
     game/screens/misc_screens.cpp
+    game/screens/tracks_screen.cpp
+    game/track_library.cpp
     platform/win32/win32_main.cpp
     platform/win32/win32_system.cpp
     platform/win32/win32_d3d11.cpp
@@ -72,9 +74,13 @@ target_include_directories(DrawIt-RaceIt PRIVATE "${CMAKE_BINARY_DIR}/generated"
 target_link_options(DrawIt-RaceIt PRIVATE -municode)
 target_link_libraries(DrawIt-RaceIt PRIVATE drawit_engine
     d3d11 dxgi dwrite windowscodecs ole32 shell32 user32 gdi32 winmm uuid)
-add_custom_command(TARGET DrawIt-RaceIt POST_BUILD
+# Game data next to the exe. Runs on every build (not only when the exe is relinked), and starts
+# from an empty folder so files removed from data\ do not linger in the build.
+add_custom_target(drawit_data ALL
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:DrawIt-RaceIt>/data"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:DrawIt-RaceIt>/data"
     COMMENT "Copying game data")
+add_dependencies(DrawIt-RaceIt drawit_data)
 
 # ---- Unit tests
 add_executable(drawit_tests

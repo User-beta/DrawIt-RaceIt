@@ -46,7 +46,9 @@ if ($Test) {
         @{ name = 'home-175';       args = @('--screen', 'home', '--size', '2240x1260', '--scale', '1.75') },
         @{ name = 'settings-100';   args = @('--screen', 'settings', '--size', '1280x720', '--scale', '1') },
         @{ name = 'gallery-light';  args = @('--screen', 'gallery', '--size', '1280x720', '--scale', '1', '--theme', '1') },
-        @{ name = 'home-neon-small'; args = @('--screen', 'home', '--size', '960x600', '--scale', '1', '--theme', '2') }
+        @{ name = 'home-neon-small'; args = @('--screen', 'home', '--size', '960x600', '--scale', '1', '--theme', '2') },
+        @{ name = 'circuits-100';   args = @('--screen', 'tracks', '--track', 'montecarlo', '--size', '1280x720', '--scale', '1') },
+        @{ name = 'circuits-175';   args = @('--screen', 'tracks', '--track', 'nordschleife', '--size', '2240x1260', '--scale', '1.75') }
     )
     $failed = 0
     foreach ($c in $cases) {

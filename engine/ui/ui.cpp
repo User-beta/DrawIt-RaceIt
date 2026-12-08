@@ -352,6 +352,21 @@ void icon(Icon ic, Rect r, Color c, f32 stroke_pt) {
             L(12, 16, 12, 20); L(8, 20, 16, 20);
             break;
         }
+        case Icon::Globe: {
+            C(12, 12, 9);
+            L(3, 12, 21, 12);
+            L(4.8f, 7.5f, 19.2f, 7.5f);
+            L(4.8f, 16.5f, 19.2f, 16.5f);
+            for (int side = -1; side <= 1; side += 2) {
+                Vec2 m[13];
+                for (int k = 0; k < 13; k++) {
+                    f32 a = -PI * 0.5f + PI * (f32)k / 12.0f;
+                    m[k] = P(12 + (f32)side * cosf(a) * 4.2f, 12 + sinf(a) * 9.0f);
+                }
+                cv->polyline(m, 13, lw, c, false);
+            }
+            break;
+        }
         case Icon::Refresh: {
             Vec2 arc[12];
             for (int k = 0; k < 12; k++) {
