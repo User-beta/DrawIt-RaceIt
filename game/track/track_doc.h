@@ -1,0 +1,124 @@
+// A drawn track: the document the editor changes, saves and shares, and the pipeline that turns it
+// into an evenly spaced centre line with corners, crossings and warnings.
+//
+// Coordinates are metres, x east and y north (y up). The pipeline:
+//   control points -> centripetal Catmull-Rom (closed, or open for rally stages)
+//   -> smoothing (doc.smoothing) -> uniform scale about the control centroid so the length matches
+//   doc.length_m -> even resample at TRACK_SPACING_M -> curvature, corners, crossings, warnings.
+// track_normalize() writes that scale back into the control points, so after it the control points
+// are in real metres and the editor can draw them over the built line.
+#pragma once
+
+#include "../../engine/base/array.h"
+#include "../../engine/base/str.h"
+#include "../../engine/math/math.h"
+#include "../../engine/math/spline.h"
+
+enum class TrackKind : u8 { Circuit, Kart, Rally };  // Rally = open stage from A to B
+
+constexpr f32 TRACK_SPACING_M = 2.0f;
+constexpr u32 TRACK_MAX_CTRL = 400;
+constexpr u32 TRACK_NAME_MAX = 40;  // bytes of UTF-8
+
+struct TrackLimits {
+    f32 min_length, max_length, default_length;
+    f32 min_width, max_width, default_width;
+};
+TrackLimits track_limits(TrackKind kind);
+// Circuit 300-7000 m (3000), width 8-20 m (12). Kart 300-1500 m (900), width 6-12 m (8).
+// Rally 1000-8000 m (4000), width 5-10 m (7).
+
+struct TrackDoc {
+    StrBuf name;
+    TrackKind kind = TrackKind::Circuit;
+    Array<Vec2> ctrl;          // closed loop for Circuit / Kart (no repeated point), open A->B for Rally
+    f32 length_m = 3000;
+    f32 width_m = 12;
+    f32 smoothing = 0.35f;     // 0..1
+    u8 generator = 0;          // 0 = drawn by hand, else (u8)TrackGenerator + 1; information only
+    u32 seed = 0;
+};
+
+inline bool track_closed(const TrackDoc& d) { return d.kind != TrackKind::Rally; }
+void track_doc_copy(const TrackDoc& src, TrackDoc* dst);
+bool track_doc_equal(const TrackDoc& a, const TrackDoc& b);  // every field, control points exactly
+// Clamps length / width / smoothing into the kind's limits and the name to TRACK_NAME_MAX bytes (on a
+// UTF-8 character boundary); drops control points beyond TRACK_MAX_CTRL.
+void track_doc_sanitize(TrackDoc* doc);
+
+enum class TrackIssueType : u8 {
+    TooFewPoints,   // fewer than 3 control points (2 for rally): nothing can be built
+    TightCorner,    // radius below the kind's minimum for this width (warning)
+    NearOverlap,    // two parts of the road closer than about a road width without crossing (warning)
+    Crossing,       // the line crosses itself: becomes a bridge (information)
+};
+struct TrackIssue {
+    TrackIssueType type;
+    f32 s = 0;      // distance along the line
+    Vec2 pos;
+};
+
+struct Corner {
+    // s_start is in 0..length; on a loop a corner that crosses the start line has s_apex / s_end
+    // past the length (track_shape_sample wraps them).
+    f32 s_start = 0, s_apex = 0, s_end = 0;
+    f32 min_radius = 0;   // metres
+    i8 dir = 0;           // +1 left, -1 right
+};
+
+struct TrackShape {
+    bool closed = true;
+    bool valid = false;        // false only when nothing could be built (TooFewPoints)
+    Array<Vec2> pts;           // even centre line, pts[0] = start line (closed) or start (rally)
+    Array<f32> cum;            // cum[i] = distance at pts[i]; closed lines also have cum[count] = length
+    Array<f32> curv;           // signed curvature per point, 1/m
+    f32 length = 0;
+    Vec2 min, max;             // bounds of pts
+    f32 scale = 1;             // control points -> metres: p' = pivot + (p - pivot) * scale
+    Vec2 pivot;
+    Array<Corner> corners;     // in order along the line
+    Array<Crossing> crossings;
+    Array<TrackIssue> issues;
+    f32 min_radius = 0;
+    f32 longest_straight = 0;  // longest run with |curvature| < 1/400 m
+};
+
+// Builds the shape. Deterministic: the same document always gives bit-identical output.
+bool track_build(const TrackDoc& doc, TrackShape* out);
+// Builds and multiplies the control points by out.scale about out.pivot. Returns false if nothing
+// could be built.
+bool track_normalize(TrackDoc* doc);
+// Position and unit direction at distance s along the shape (wraps for closed lines, clamps for open).
+void track_shape_sample(const TrackShape& s, f32 dist, Vec2* pos, Vec2* dir);
+
+// A freehand stroke (metres, as drawn, at least a few points) to control points: RDP with an epsilon of
+// about 1.5 % of the stroke's bounding size, at most TRACK_MAX_CTRL points. For closed kinds the stroke
+// is closed (a last point near the first is merged); rally keeps it open. Returns false if the stroke
+// is too short or too small to be a track.
+bool track_from_stroke(const Vec2* pts, u32 n, TrackKind kind, Array<Vec2>* ctrl);
+// Drive the other way: reverses the control points; closed loops keep ctrl[0] as the start.
+void track_reverse(TrackDoc* doc);
+
+// Files (.drawit, JSON): {"format":"drawit-track","version":1,"name","kind":"circuit|kart|rally",
+// "length","width","smoothing","generator","seed","points":[[x,y],...]}. Numbers use the shortest
+// exact text, so save + load gives an equal document.
+void track_to_json(const TrackDoc& doc, StrBuf* out);
+bool track_from_json(Str text, TrackDoc* doc);
+
+// Share codes "DRT1-...". Values are quantized (length to 1 m, width to 0.1 m, smoothing to 1/100,
+// points to 0.1 m as delta svarints), so a decoded document re-encodes to exactly the same code.
+void track_to_share_code(const TrackDoc& doc, StrBuf* out);
+bool track_from_share_code(Str code, TrackDoc* doc);
+
+// Undo / redo of whole documents (at most `limit` steps back).
+struct TrackHistory {
+    Array<TrackDoc*> undo, redo;
+    u32 limit = 100;
+    ~TrackHistory();
+    void clear();
+    void push(const TrackDoc& before);     // call before changing the document; clears redo
+    bool can_undo() const { return undo.count > 0; }
+    bool can_redo() const { return redo.count > 0; }
+    bool undo_step(TrackDoc* doc);         // doc becomes the previous state; the current one goes to redo
+    bool redo_step(TrackDoc* doc);
+};

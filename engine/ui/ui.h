@@ -26,6 +26,7 @@ enum class ButtonKind : u8 { Primary, Secondary, Ghost, Danger };
 enum class Icon : u8 {
     None, Back, Close, Check, Gear, Play, Pencil, Flag, Plus, Minus, Trash, Folder, Info, Download, Car,
     Trophy, Power, Chevron, Keyboard, Gamepad, Sound, Display, Refresh, Globe,
+    Undo, Redo, Share, Pan, Dots, Fit,
 };
 enum class Sound : u8 { Click, Toggle, Back, Tick };
 

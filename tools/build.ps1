@@ -51,7 +51,12 @@ if ($Test) {
         @{ name = 'home-neon-small'; args = @('--screen', 'home', '--size', '960x600', '--scale', '1', '--theme', '2') },
         @{ name = 'circuits-100';   args = @('--screen', 'tracks', '--track', 'montecarlo', '--size', '1280x720', '--scale', '1') },
         @{ name = 'circuits-175';   args = @('--screen', 'tracks', '--track', 'nordschleife', '--size', '2240x1260', '--scale', '1.75') },
-        @{ name = 'home-update-175'; args = @('--screen', 'home', '--size', '2240x1260', '--scale', '1.75', '--update-preview', '0.0.4') }
+        @{ name = 'home-update-175'; args = @('--screen', 'home', '--size', '2240x1260', '--scale', '1.75', '--update-preview', '0.0.4') },
+        @{ name = 'editor-gp-100';  args = @('--screen', 'editor', '--size', '1280x720', '--scale', '1', '--generator', 'gp', '--seed', '3') },
+        @{ name = 'editor-rally-175'; args = @('--screen', 'editor', '--size', '2240x1260', '--scale', '1.75', '--generator', 'rally', '--seed', '2') },
+        @{ name = 'editor-street-narrow'; args = @('--screen', 'editor', '--size', '960x600', '--scale', '1', '--generator', 'street', '--seed', '5') },
+        # Scripted: draws a loop with the mouse, then switches to the Dots tool.
+        @{ name = 'editor-draw-100'; args = @('--screen', 'editor', '--size', '1280x720', '--scale', '1', '--input-script', (Join-Path $root 'tests\scripts\editor-draw.txt')) }
     )
     $failed = 0
     foreach ($c in $cases) {

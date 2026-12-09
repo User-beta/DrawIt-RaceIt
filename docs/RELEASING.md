@@ -34,13 +34,13 @@ same folder (keeping the shortcut choices), and starts the new version.
    ```
 5. The **Release** workflow (`.github/workflows/release.yml`) checks that the tag matches `VERSION`
    and that release notes exist, builds and tests everything, signs `update.json` with the
-   `UPDATE_SIGNING_KEY` secret and publishes the release as the latest one. From then on, installed
+   `DRAWITRACEIT_UPDATE_SIGNING_KEY` secret and publishes the release as the latest one. From then on, installed
    games offer the update.
 
 ## The signing key
 
 - The private key lives in `%USERPROFILE%\.drawit-raceit\update-signing-key.json` on the developer
-  PC and in the repository secret `UPDATE_SIGNING_KEY` (GitHub → Settings → Secrets and variables →
+  PC and in the repository secret `DRAWITRACEIT_UPDATE_SIGNING_KEY` (GitHub → Settings → Secrets and variables →
   Actions → New repository secret; the value is the whole content of that file). It is never
   committed.
 - Keep a backup of that file somewhere safe (a password manager, for example). Without it, new

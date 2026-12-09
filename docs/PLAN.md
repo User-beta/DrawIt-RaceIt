@@ -69,7 +69,7 @@ DrawIt-RaceIt/
 - **Track pipeline:**
   1. Input comes from a freehand stroke, dots, a generator or an image trace.
   2. RDP simplify, then a closed (or open, for rally) centripetal Catmull-Rom, then arc-length resample at about 2 m.
-  3. Smoothing slider, then scale to the target length (300–4000 m), then validation (minimum radius vs width, near-overlaps).
+  3. Smoothing slider, then scale to the target length (300–7000 m for circuits, up to 8000 m for rally stages), then validation (minimum radius vs width, near-overlaps).
   4. Curvature analysis yields a corner list, used for banking, auto run-off and kerb placement.
   5. Self-intersections become **bridges or tunnels**, with layer offsets ramped along the distance.
   6. Elevation comes from the Heights profile, terrain noise and jumps.
@@ -124,12 +124,22 @@ Each phase ends with a version bump, a GitHub release and an in-game update to i
 | 1 | **Engine core** | base/math/io (JSON), Win32 platform (DPI, fullscreen, resize), D3D11 backend, DirectWrite glyph atlas, UI toolkit + theme, input actions + XInput, XAudio2 mixer, logging, test runner | UI demo screen at 100 % and 175 %; tests pass |
 | 2 | **Release pipeline** | C# installer/uninstaller, `update.json` + signature, in-game updater, CI release job, `docs/RELEASING.md` | Install v0.0.1, publish v0.0.2, the game updates itself and relaunches as 0.0.2; uninstall is clean |
 | 3 | **Track drawing** | 2D editor: pan/zoom, freehand + dots, undo/redo, clear, reverse, length/width/smoothing, kart mode, 6 generators (GP, flowing, technical, street, oval, kart), rally A-to-B stages, save/load, share codes | Draw → valid closed spline at the target length; a share code round-trips byte-identical |
-| 4 | **3D + driving MVP** → **v0.1 "playable"** | Track/terrain mesh, sky, shadows, procedural textures, chase/cockpit/TV/free cameras, 120 Hz physics (fixed step, deterministic, driven only by per-tick inputs so it is ready for LAN play), keyboard + pad, lap/sector timing, best-lap ghost, HUD, pause menu, engine sound | Draw a track and drive it within seconds; the headless lap test is deterministic |
+| 4 | **3D + driving MVP** → **v0.1 "playable"** | Track/terrain mesh, sky, shadows, procedural textures, chase/cockpit/TV/free cameras, 120 Hz physics (fixed step, deterministic, driven only by per-tick inputs so it is ready for LAN play), keyboard + pad, lap/sector timing, best-lap ghost, HUD, pause menu, engine sound. Handling: **Standard** by default (simple and forgiving, the level of a browser draw-and-race game); the detailed formula-car handling from the F1 25 research is a **beta** option (see "Formula handling (beta)" below) | Draw a track and drive it within seconds; the headless lap test is deterministic |
 | 4b | **LAN multiplayer** | Up to 8 players on the local network: games found automatically, host/join, lobby (circuit or drawn track, laps, ready, chat), synced start lights, race, results, rematch. Design in [LAN multiplayer](#lan-multiplayer-phase-4b) | 4 players on 2+ PCs finish a 3-lap race on a real circuit and on a drawn track; smooth with 100 ms simulated lag and 2 % loss; the headless 2-client race test passes |
 | 5 | **Track studio** | Heights profile editor + jumps + water, per-corner banking, run-off types + painting, kerb styles/colours, barrier types/distance, bridges/tunnels, barrier-jump toggle, start/pit/sector/DRS placement, scenery looks + landscapes + our own props, Sculpt-ground terrain brush in 3D, image trace, graphics presets | Every editor option is visible in 3D and saved/loaded |
 | 6 | **Racing** | AI (0–20 cars, ability), race weekend (practice/qualifying/race, grid options), start lights + launch, standings, flags, safety car, DRS, slipstream, damage, tyre compounds/wear, pit stops, weather (rain grip + visuals), results, championships, **offline daily challenge** (track seeded by date, so everyone gets the same one without a server), time attack, replays | A 20-car race on a generated track finishes without stuck AI |
 | 7 | **Cars & garage** | Our own roster (~15 cars in classes), unlocks by playing, tuning (power, weight, gearing, grip, aero, brakes, suspension), paint; **Car Builder** (side/top profile dots → lofted body, wheels, parts, paint/decals; physics comes from a chosen chassis archetype so looks never break balance); car share codes | Build a car, race it, share it via a code |
 | 8 | **Controls & polish** | Rebinding UI, generic HID pads, wheels with DirectInput force feedback + calibration, on-screen help/manual, English + Hungarian text, accessibility (colour-blind-safe kerbs/HUD, reduced motion), performance pass | Plays well with keyboard, pad and wheel at 60 fps on modest hardware |
+
+## Formula handling (beta)
+
+Decided 2026-12-09 by the user: the detailed, F1 25-inspired formula-car driving is built as a **beta**, because the user is still deciding whether the formula car should stay as simple as in browser draw-and-race games. Research notes: `docs/research/F1-25-DRIVING.md` (public sources only; F1 25 itself is not installed and its files are never opened).
+- **One physics core, two handling levels.** Both levels run the same deterministic 120 Hz model, so ghosts, replays and LAN play work with either; the level is a per-session setting that the LAN host chooses.
+  - **Standard** (default, for every car): a forgiving tyre curve, strong stability help, automatic gears, ABS and traction control on, no tyre temperatures or energy management. On/off assists only.
+  - **Formula (beta)**: per-wheel slip angle / slip ratio tyre forces with combined slip and load sensitivity, and downforce that grows with speed and depends on ride height. Assists stay the same simple on/off ones as Standard.
+  - **Left out on purpose** (decided by the user, 2026-12-09): tyre temperatures, brake lock-ups, energy deploy, graded assists and steering filters (deadzone / linearity / saturation settings). Do not build them unless the user asks again.
+- The beta appears in Settings > Driving as "Formula handling (beta)", off by default, with a short note that it is experimental. Nothing else depends on it, so it can be removed or made the default later without other changes.
+- The user decides after trying both which one becomes the formula car's default.
 
 ## LAN multiplayer (phase 4b)
 

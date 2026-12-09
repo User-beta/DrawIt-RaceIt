@@ -110,7 +110,8 @@ void begin_frame(draw2d::Canvas* cv, f32 width, f32 height, f32 scale_, f32 dt_)
 void end_frame() {
     if (g.active && !g.active_seen) g.active = 0;
     if (g.focus && !g.focus_seen) g.focus = 0;
-    if (input::mouse_pressed(input::MouseButton::Left) && g.hot == 0) g.focus = 0;
+    // A press anywhere but on the focused text field ends the typing (also on a button or a list).
+    if (input::mouse_pressed(input::MouseButton::Left) && g.hot != g.focus) g.focus = 0;
     if (!input::mouse_down(input::MouseButton::Left) && g.scroll_candidate && g.active != g.scroll_candidate)
         g.scroll_candidate = 0;
     draw_toasts();
@@ -377,6 +378,57 @@ void icon(Icon ic, Rect r, Color c, f32 stroke_pt) {
             Vec2 tip = arc[11];
             cv->line(tip, tip + Vec2(-4.0f * s, -0.5f * s), lw, c);
             cv->line(tip, tip + Vec2(0.5f * s, 4.0f * s), lw, c);
+            break;
+        }
+        case Icon::Undo:
+        case Icon::Redo: {
+            // A hooked arrow: a half circle on the right, a top line ending in the arrow head.
+            // Redo is the same shape mirrored left to right.
+            f32 m = ic == Icon::Redo ? -1.0f : 1.0f;
+            auto X = [&](f32 x) { return 12.0f + (x - 12.0f) * m; };
+            Vec2 arc[11];
+            for (int k = 0; k < 11; k++) {
+                f32 a = PI * 0.5f - PI * (f32)k / 10.0f;
+                arc[k] = P(X(13.5f + cosf(a) * 6.0f), 12.5f + sinf(a) * 6.0f);
+            }
+            cv->polyline(arc, 11, lw, c, false);
+            L(X(13.5f), 18.5f, X(8.5f), 18.5f);
+            L(X(13.5f), 6.5f, X(5), 6.5f);
+            L(X(5), 6.5f, X(8.5f), 3);
+            L(X(5), 6.5f, X(8.5f), 10);
+            break;
+        }
+        case Icon::Share: {
+            C(17.5f, 5.5f, 2.6f);
+            C(6.5f, 12, 2.6f);
+            C(17.5f, 18.5f, 2.6f);
+            L(8.8f, 10.7f, 15.2f, 6.8f);
+            L(8.8f, 13.3f, 15.2f, 17.2f);
+            break;
+        }
+        case Icon::Pan: {
+            // Four-way arrow.
+            L(12, 3, 12, 21); L(3, 12, 21, 12);
+            L(12, 3, 9.5f, 5.5f); L(12, 3, 14.5f, 5.5f);
+            L(12, 21, 9.5f, 18.5f); L(12, 21, 14.5f, 18.5f);
+            L(3, 12, 5.5f, 9.5f); L(3, 12, 5.5f, 14.5f);
+            L(21, 12, 18.5f, 9.5f); L(21, 12, 18.5f, 14.5f);
+            break;
+        }
+        case Icon::Dots: {
+            // Control points joined by a thin outline.
+            Vec2 pts[] = {P(5, 17), P(8.5f, 6), P(19, 8), P(17.5f, 19)};
+            cv->polyline(pts, 4, Max(1.0f, lw * 0.6f), c, true);
+            for (Vec2 q : pts) cv->circle(q, 2.4f * s, c);
+            break;
+        }
+        case Icon::Fit: {
+            // Four corner brackets around a small target.
+            L(4, 9, 4, 4); L(4, 4, 9, 4);
+            L(15, 4, 20, 4); L(20, 4, 20, 9);
+            L(20, 15, 20, 20); L(20, 20, 15, 20);
+            L(9, 20, 4, 20); L(4, 20, 4, 15);
+            C(12, 12, 2.6f);
             break;
         }
     }

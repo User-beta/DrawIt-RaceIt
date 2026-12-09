@@ -4,7 +4,7 @@
 #include "../engine/gfx/draw2d.h"
 #include "../engine/ui/ui.h"
 
-enum class ScreenId : u8 { Home, Settings, Gallery, ComingSoon, Tracks };
+enum class ScreenId : u8 { Home, Settings, Gallery, ComingSoon, Tracks, Editor };
 
 struct ComingSoonInfo {
     const char* title = "";
@@ -24,6 +24,11 @@ void screen_settings(Rect area);
 void screen_gallery(Rect area);
 void screen_coming_soon(Rect area);
 void screen_tracks(Rect area);
+void screen_editor(Rect area);
+// Opens the editor with a generated layout (style: gp, flowing, technical, street, oval, kart, rally;
+// empty = keep the current document). Used by --screen editor --generator <style> --seed <n>.
+void editor_open_generated(Str style, u32 seed);
+void editor_shutdown();  // saves the editor's autosave
 
 struct TrackInfo;
 // Draws a circuit map fitted into r; car_s >= 0 shows a car at that distance along the lap.

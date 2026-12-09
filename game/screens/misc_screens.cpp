@@ -91,7 +91,7 @@ void screen_gallery(Rect area) {
     Rect r = rect_inset(right, ui::pt(20), ui::pt(18));
     ui::text(cut_top(&r, ui::pt(34)), "Icons", font::DISPLAY, 19, t.soft);
     Rect icons = cut_top(&r, ui::pt(140));
-    for (int i = 1; i <= (int)ui::Icon::Globe; i++) {
+    for (int i = 1; i <= (int)ui::Icon::Fit; i++) {
         int col = (i - 1) % 11, rowi = (i - 1) / 11;
         Rect ir(icons.x + (f32)col * ui::pt(44), icons.y + (f32)rowi * ui::pt(44), ui::pt(36), ui::pt(36));
         ui::canvas()->round_rect(ir, ui::pt(6), t.panel_alt);

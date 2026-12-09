@@ -1,5 +1,11 @@
 # Release notes
 
+## DrawIt-RaceIt 0.0.4
+
+- New: the track editor. Draw a circuit with your mouse or finger, move its dots, change length, width and smoothing, and switch between circuit, kart and rally stage.
+- New: track generator with seven styles: grand prix, flowing, technical, street, oval, kart and rally stage.
+- Save and open your own tracks, and share them as short codes.
+
 ## DrawIt-RaceIt 0.0.3
 
 - New: the game updates itself. It checks for a new version when it starts (you can turn this off in Settings), shows what's new, downloads it and restarts as the new version.

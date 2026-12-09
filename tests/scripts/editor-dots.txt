@@ -1,0 +1,32 @@
+# Track editor, Dots tool: move a dot (one Ctrl+Z undoes the whole drag), insert a dot with a click,
+# remove dots with a right-click until the "at least 3 points" toast appears, select a dot (trash button).
+# Run with: --screen editor --size 1280x720 --scale 1 (no --generator: the script draws its own loop).
+# Shots are written to the working directory.
+wait 3
+path 300 250 600 250 615 400 600 550 300 550 300 250
+wait 5
+click 199 144
+wait 20
+shot editor-dots-1-drawn.png
+drag 612 242 690 190 10
+wait 3
+shot editor-dots-2-moved.png
+key ctrl+z
+wait 3
+shot editor-dots-3-undone.png
+click 445 242
+wait 3
+shot editor-dots-4-inserted.png
+key ctrl+z
+wait 3
+click 629 409 right
+wait 3
+click 612 577 right
+wait 3
+shot editor-dots-5-three-left.png
+click 653 223 right
+wait 3
+shot editor-dots-6-toast.png
+click 653 223
+wait 5
+shot editor-dots-7-selected.png

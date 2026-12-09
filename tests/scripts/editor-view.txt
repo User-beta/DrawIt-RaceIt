@@ -1,0 +1,26 @@
+# Track editor view: Pan tool drag, middle-button drag with the Draw tool (must not draw), wheel zoom,
+# the zoom buttons and Fit. Run with: --screen editor --size 1280x720 --scale 1.
+# Shots are written to the working directory.
+wait 3
+path 220 250 420 190 640 230 720 380 640 560 420 620 230 560 170 400 220 250
+wait 5
+click 287 144
+wait 2
+drag 400 400 500 450 10
+wait 2
+shot editor-view-1-pan.png
+click 111 144
+wait 2
+drag 500 450 300 300 10 middle
+wait 2
+shot editor-view-2-middle.png
+wheel 450 400 3
+wait 3
+shot editor-view-3-wheel.png
+click 824 248
+click 824 248
+wait 3
+shot editor-view-4-zoom-out.png
+click 824 144
+wait 3
+shot editor-view-5-fit.png

@@ -42,9 +42,9 @@ jobs:
       - name: Sign update.json
         shell: pwsh
         env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY: ${{ secrets.DRAWITRACEIT_UPDATE_SIGNING_KEY }}
         run: |
-          if (-not $env:UPDATE_SIGNING_KEY) { throw 'The repository secret UPDATE_SIGNING_KEY is missing (see docs/RELEASING.md)' }
+          if (-not $env:UPDATE_SIGNING_KEY) { throw 'The repository secret DRAWITRACEIT_UPDATE_SIGNING_KEY is missing (see docs/RELEASING.md)' }
           $v = (Get-Content VERSION -Raw).Trim()
           .\tools\make-update-json.ps1 -Setup "dist\DrawIt-RaceIt-Setup-$v.exe"
 

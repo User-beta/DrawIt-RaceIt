@@ -1,0 +1,9 @@
+# Track editor: draw a loop with the Draw tool, then switch to the Dots tool.
+# Run with: --screen editor --size 1280x720 --scale 1 (coordinates are interface points at that size).
+# The render test (tools/build.ps1, editor-draw-100) saves the end state.
+wait 3
+path 220 250 420 190 640 230 720 380 640 560 420 620 230 560 170 400 220 250
+wait 5
+# Dots tool chip
+click 199 144
+wait 20

@@ -218,7 +218,7 @@ void screen_home(Rect area) {
         Rect r = cut_top(&left, item_h);
         if (ui::menu_button(ui::make_id(items[i].title), r, items[i].icon, items[i].title, items[i].sub, items[i].primary)) {
             switch (i) {
-                case 0: show_coming_soon("Track editor", "Drawing your own circuits arrives in the next update. The game updates itself, so you will get it automatically.", ui::Icon::Pencil); break;
+                case 0: go_to(ScreenId::Editor); break;
                 case 1: go_to(ScreenId::Tracks); break;
                 case 2: show_coming_soon("Quick race", "Racing against computer drivers is being built. It arrives after the track editor and the first drivable cars.", ui::Icon::Flag); break;
                 case 3: show_coming_soon("Garage", "Cars, paint and the car builder are on the way.", ui::Icon::Car); break;

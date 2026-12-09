@@ -1,0 +1,44 @@
+# Track editor Share dialog: shows a DRT1 code, Copy (headless runs leave the clipboard alone), an
+# invalid code shows the error, a typed valid code loads, Escape closes the dialog, Escape again leaves
+# the editor and the home "Draw a track" button brings the same track back.
+# Run with: --screen editor --size 1280x720 --scale 1 --generator gp --seed 3.
+# Shots are written to the working directory.
+wait 3
+wheel 1040 400 -20
+wait 30
+click 1041 512
+wait 20
+click 482 373
+wait 3
+shot editor-share-1-dialog.png
+click 585 470
+type garbage
+click 482 525
+wait 3
+shot editor-share-2-invalid.png
+click 585 470
+key end
+key backspace
+key backspace
+key backspace
+key backspace
+key backspace
+key backspace
+key backspace
+type DRT1-ASeGoknnJgEBoAZaMgAAC0NvZGUgU3F1YXJlBZEBcbohAKwDihnfGoIFsQ2FDw
+click 482 525
+wait 20
+shot editor-share-3-loaded.png
+wheel 1040 400 -20
+wait 30
+click 1041 512
+wait 20
+key esc
+wait 20
+shot editor-share-4-closed.png
+key esc
+wait 30
+shot editor-share-5-home.png
+click 300 294
+wait 30
+shot editor-share-6-back-in-editor.png

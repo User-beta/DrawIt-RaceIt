@@ -13,6 +13,7 @@
 #include "theme.h"
 #include "track_library.h"
 #include "updater.h"
+#include "input_script.h"
 #include "version.h"
 
 namespace {
@@ -39,6 +40,7 @@ struct Game {
     f32 fps_value = 0;
     f32 frame_ms = 0;
     i32 applied_theme = -1;
+    f32 last_scale = 1.0f;
 };
 
 Game g;
@@ -163,9 +165,14 @@ bool game_init(const AppArgs& args) {
         if (args.has("--track")) tracks_select(args.value("--track"));
         go_to(ScreenId::Tracks);
     }
+    else if (str_eq(screen, "editor")) {
+        editor_open_generated(args.value("--generator"), (u32)atoi(StrBuf(args.value("--seed", "1")).c_str()));
+        go_to(ScreenId::Editor);
+    }
     else if (str_eq(screen, "soon")) show_coming_soon("Track editor", "Drawing tracks arrives in the next update.", ui::Icon::Pencil);
     g.fade = 1.0f;
 
+    if (args.has("--input-script") && !input_script_load(args.value("--input-script"))) return false;
     if (args.has("--render-test")) {
         g.test.active = true;
         g.test.out_path.set(args.value("--render-test"));
@@ -176,6 +183,11 @@ bool game_init(const AppArgs& args) {
 
 void game_frame(f64 dt_) {
     f32 dt = (f32)dt_;
+    if (input_script_active()) {
+        i32 bw, bh;
+        gfx::backbuffer_size(&bw, &bh);
+        input_script_step((f32)bw, (f32)bh, g.last_scale);
+    }
     input::begin_frame();
 #ifndef NDEBUG
     f64 now = plat::now_seconds();
@@ -200,6 +212,7 @@ void game_frame(f64 dt_) {
     i32 w, h;
     gfx::backbuffer_size(&w, &h);
     f32 scale = compute_ui_scale(w, h);
+    g.last_scale = scale;
     g.canvas.begin((f32)w, (f32)h);
     ui::begin_frame(&g.canvas, (f32)w, (f32)h, scale, dt);
 
@@ -213,6 +226,7 @@ void game_frame(f64 dt_) {
         case ScreenId::Gallery: screen_gallery(area); break;
         case ScreenId::ComingSoon: screen_coming_soon(area); break;
         case ScreenId::Tracks: screen_tracks(area); break;
+        case ScreenId::Editor: screen_editor(area); break;
     }
     if (g.fade < 1.0f) g.canvas.rect(area, color_alpha(ui::theme().bg_top, 1.0f - smoothstep(0, 1, g.fade)));
     if (settings().show_fps) draw_fps(area);
@@ -220,7 +234,16 @@ void game_frame(f64 dt_) {
     ui::end_frame();
     draw2d::render(g.canvas);
 
-    if (g.test.active && !g.test.done) {
+    StrBuf shot;
+    if (input_script_take_shot(&shot)) {
+        Array<u8> pixels;
+        i32 pw, ph;
+        if (gfx::read_backbuffer(&pixels, &pw, &ph) && plat::image_write_png(shot.str(), pixels.data, pw, ph))
+            LOG_INFO("Script shot written: %s", shot.c_str());
+        else
+            LOG_ERROR("Script shot failed: %s", shot.c_str());
+    }
+    if (g.test.active && !g.test.done && !input_script_active()) {
         if (--g.test.frames_left <= 0) {
             Array<u8> pixels;
             i32 pw, ph;
@@ -238,6 +261,7 @@ void game_frame(f64 dt_) {
 
 void game_shutdown() {
     if (!plat::is_headless()) settings_save();
+    editor_shutdown();
     audio::shutdown();
     font::shutdown();
     draw2d::shutdown();

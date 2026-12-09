@@ -1,0 +1,56 @@
+# Track editor files: type a name, Save, New, Open the list, load the track, Open again, start a delete
+# and back out of it with Escape, delete for real, then type into the name field and click Open while it
+# still has focus (the typing must stop: letters typed with the dialog open must not reach the name).
+# Run with: --screen editor --size 1280x720 --scale 1 --user-dir <empty scratch folder>.
+# Shots are written to the working directory.
+wait 3
+path 220 250 420 190 640 230 720 380 640 560 420 620 230 560 170 400 220 250
+wait 5
+click 1041 188
+type Test Loop
+key enter
+wait 2
+wheel 1040 400 -20
+wait 30
+click 937 392
+wait 5
+shot editor-files-1-saved.png
+click 1145 392
+wait 10
+shot editor-files-2-new.png
+click 1041 392
+wait 20
+shot editor-files-3-open.png
+click 600 151
+wait 20
+shot editor-files-4-loaded.png
+wheel 1040 400 -20
+wait 30
+click 1041 392
+wait 20
+click 860 151
+wait 5
+key esc
+wait 5
+shot editor-files-5-kept.png
+click 860 151
+wait 5
+click 740 151
+wait 10
+shot editor-files-6-deleted.png
+key esc
+wait 10
+wheel 1040 400 20
+wait 30
+click 1041 188
+type Abc
+wheel 1040 400 -20
+wait 30
+click 1041 392
+wait 10
+type xyz
+key esc
+wait 10
+wheel 1040 400 20
+wait 30
+shot editor-files-7-name-kept.png

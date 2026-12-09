@@ -1,0 +1,41 @@
+# Track editor side panel: a Length drag and a Width click are each undone by one Ctrl+Z, Kart kind,
+# every Generate button and "Another one" (the panel is scrolled with the wheel).
+# Run with: --screen editor --size 1280x720 --scale 1 --generator gp --seed 3.
+# Shots are written to the working directory.
+wait 3
+drag 1046 506 1120 506 10
+wait 2
+shot editor-panel-1-length.png
+key ctrl+z
+wait 2
+click 950 577
+wait 2
+key ctrl+z
+wait 2
+shot editor-panel-2-undone.png
+click 1041 430
+wait 20
+shot editor-panel-3-kart.png
+wheel 1040 400 -4
+wait 30
+click 1119 453
+wait 3
+shot editor-panel-4-flowing.png
+click 962 505
+wait 3
+shot editor-panel-5-technical.png
+click 1119 505
+wait 3
+shot editor-panel-6-street.png
+click 962 557
+wait 3
+shot editor-panel-7-oval.png
+click 1119 557
+wait 20
+shot editor-panel-8-kart.png
+click 962 609
+wait 20
+shot editor-panel-9-rally.png
+click 1119 609
+wait 20
+shot editor-panel-10-another.png
