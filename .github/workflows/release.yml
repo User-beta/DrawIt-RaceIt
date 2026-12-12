@@ -35,9 +35,10 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build, tests, installer, and an install / run / uninstall test (software rendering)
+      # No tests here (user, 2026-12-12): build, sign and publish only. The Build workflow still tests every push.
+      - name: Build the game, installer and portable zip
         shell: pwsh
-        run: .\tools\package.ps1 -Test -Warp
+        run: .\tools\package.ps1
 
       - name: Sign update.json
         shell: pwsh
