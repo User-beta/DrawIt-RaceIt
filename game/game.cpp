@@ -7,8 +7,11 @@
 #include "../engine/audio/audio.h"
 #include "../engine/base/log.h"
 #include "../engine/gfx/gfx.h"
+#include "../engine/gfx/render3d.h"
 #include "../engine/input/input.h"
 #include "../engine/platform.h"
+#include "drive_test.h"
+#include "engine_sound.h"
 #include "settings.h"
 #include "theme.h"
 #include "track_library.h"
@@ -77,6 +80,7 @@ void draw_fps(Rect area) {
 
 void go_to(ScreenId screen) {
     if (screen == g.screen) return;
+    if (g.screen == ScreenId::Drive) engine_sound_stop();
     if (g.depth < ARRAY_COUNT(g.stack)) g.stack[g.depth++] = g.screen;
     g.screen = screen;
     g.fade = 0.0f;
@@ -84,10 +88,22 @@ void go_to(ScreenId screen) {
 
 void go_back() {
     if (g.depth == 0) return;
+    if (g.screen == ScreenId::Drive) engine_sound_stop();
     g.screen = g.stack[--g.depth];
     g.fade = 0.0f;
     sound_ui(ui::Sound::Back);
     if (g.screen == ScreenId::Home) settings_save();
+}
+
+void go_home() {
+    if (g.screen == ScreenId::Drive) engine_sound_stop();
+    g.depth = 0;
+    if (g.screen != ScreenId::Home) {
+        g.screen = ScreenId::Home;
+        g.fade = 0.0f;
+        sound_ui(ui::Sound::Back);
+    }
+    settings_save();
 }
 
 ScreenId current_screen() { return g.screen; }
@@ -159,7 +175,10 @@ bool game_init(const AppArgs& args) {
     updater_init(args);
 
     Str screen = args.value("--screen", "home");
-    if (str_eq(screen, "settings")) go_to(ScreenId::Settings);
+    if (str_eq(screen, "settings")) {
+        if (args.has("--tab")) settings_select_tab(atoi(StrBuf(args.value("--tab")).c_str()));
+        go_to(ScreenId::Settings);
+    }
     else if (str_eq(screen, "gallery")) go_to(ScreenId::Gallery);
     else if (str_eq(screen, "tracks")) {
         if (args.has("--track")) tracks_select(args.value("--track"));
@@ -168,6 +187,32 @@ bool game_init(const AppArgs& args) {
     else if (str_eq(screen, "editor")) {
         editor_open_generated(args.value("--generator"), (u32)atoi(StrBuf(args.value("--seed", "1")).c_str()));
         go_to(ScreenId::Editor);
+    }
+    else if (str_eq(screen, "scene3d")) {
+        scene3d_apply_args(args);
+        go_to(ScreenId::Scene3D);
+    }
+    else if (str_eq(screen, "drive")) {
+        // Render tests: --screen drive [--generator <style> --seed <n> | --track <circuit id>]
+        // [--track-file <track.json>] [--camera chase|cockpit|tv] [--handling standard|beta] [--autopilot]
+        drive_apply_args(args);
+        StrBuf track_text;
+        TrackDoc file_doc;
+        if (args.has("--track-file")) {
+            // A saved track (.json), e.g. a figure-8 for tests; Back returns to Home.
+            if (!plat::file_read_text(args.value("--track-file"), &track_text) || !track_from_json(track_text.str(), &file_doc)) return false;
+            track_doc_sanitize(&file_doc);
+            drive_open(file_doc, 0);
+        } else if (args.has("--track")) {
+            tracks_select(args.value("--track"));
+            go_to(ScreenId::Tracks);
+            i32 idx = track_find(args.value("--track"));
+            if (idx >= 0) drive_open_circuit(track_get((u32)idx));
+        } else {
+            editor_open_generated(args.value("--generator", "gp"), (u32)atoi(StrBuf(args.value("--seed", "3")).c_str()));
+            go_to(ScreenId::Editor);
+            editor_drive();
+        }
     }
     else if (str_eq(screen, "soon")) show_coming_soon("Track editor", "Drawing tracks arrives in the next update.", ui::Icon::Pencil);
     g.fade = 1.0f;
@@ -186,7 +231,7 @@ void game_frame(f64 dt_) {
     if (input_script_active()) {
         i32 bw, bh;
         gfx::backbuffer_size(&bw, &bh);
-        input_script_step((f32)bw, (f32)bh, g.last_scale);
+        input_script_step((f32)bw, (f32)bh, compute_ui_scale(bw, bh));
     }
     input::begin_frame();
 #ifndef NDEBUG
@@ -227,6 +272,8 @@ void game_frame(f64 dt_) {
         case ScreenId::ComingSoon: screen_coming_soon(area); break;
         case ScreenId::Tracks: screen_tracks(area); break;
         case ScreenId::Editor: screen_editor(area); break;
+        case ScreenId::Scene3D: screen_scene3d(area); break;
+        case ScreenId::Drive: screen_drive(area); break;
     }
     if (g.fade < 1.0f) g.canvas.rect(area, color_alpha(ui::theme().bg_top, 1.0f - smoothstep(0, 1, g.fade)));
     if (settings().show_fps) draw_fps(area);
@@ -262,12 +309,17 @@ void game_frame(f64 dt_) {
 void game_shutdown() {
     if (!plat::is_headless()) settings_save();
     editor_shutdown();
+    drive_shutdown();
     audio::shutdown();
     font::shutdown();
+    render3d::shutdown();
     draw2d::shutdown();
 }
 
-bool game_command_line(const AppArgs& args, i32* exit_code) { return updater_command_line(args, exit_code); }
+bool game_command_line(const AppArgs& args, i32* exit_code) {
+    if (drive_test_command_line(args, exit_code)) return true;
+    return updater_command_line(args, exit_code);
+}
 
 bool game_headless_done(i32* exit_code) {
     if (!g.test.active) {

@@ -60,7 +60,7 @@ try {
     }
 
     Step "Installing $old"
-    $p = Start-Process -FilePath $oldSetup -ArgumentList @('/S', "`"/D=$game`"", '/NOSTARTMENU', '/NODESKTOP') -Wait -PassThru
+    $p = Start-Process -FilePath $oldSetup -ArgumentList @('/S', '/CURRENTUSER', "`"/D=$game`"", '/NOSTARTMENU', '/NODESKTOP') -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw "Silent install failed (exit $($p.ExitCode))" }
     if ((Get-ItemProperty $key).DisplayVersion -ne $old) { throw 'The old version is not registered' }
 

@@ -926,7 +926,10 @@ void draw_toasts() {
 bool back_pressed() {
     if (g.text_active || g.focus != 0) return false;
     bool b = input::key_pressed(input::Key::Escape) || input::gamepad_any_pressed(input::GP_B);
-    if (b) input::consume_key(input::Key::Escape);
+    if (b) {
+        input::consume_key(input::Key::Escape);
+        input::consume_gamepad_button(input::GP_B);
+    }
     return b;
 }
 

@@ -76,7 +76,7 @@ f32 page_display(Rect content) {
     section_title(&content, "3D graphics");
     labelled_chips(&content, "graphics", "Detail", gfx_opts, 3, &s.graphics);
     Rect note = next_row(&content, 24);
-    ui::text(rect_inset(note, ui::pt(10), 0), "Used by the 3D view, which arrives with the track editor.", font::UI,
+    ui::text(rect_inset(note, ui::pt(10), 0), "Lower detail turns off shadows and smoothing for slower computers.", font::UI,
              ui::SIZE_SMALL, t.dim);
     return content.y - start;
 }
@@ -101,6 +101,36 @@ f32 page_sound(Rect content) {
     return content.y - start;
 }
 
+f32 page_driving(Rect content) {
+    f32 start = content.y;
+    Settings& s = settings();
+    const ui::Theme& t = ui::theme();
+    section_title(&content, "Handling");
+    const Str hand[] = {"Standard", "Formula handling (beta)"};
+    labelled_chips(&content, "handling", "Car handling", hand, 2, &s.handling);
+    Rect note = next_row(&content, 40);
+    cut_left(&note, Min(ui::pt(220), note.w * 0.38f));
+    ui::text_wrapped(note,
+                     s.handling == 1 ? "Experimental: the detailed formula-car model, with more grip, downforce and a car that "
+                                       "bites back. Settings and feel may still change."
+                                     : "Simple and forgiving. Recommended.",
+                     font::UI, ui::SIZE_SMALL, t.dim);
+    cut_top(&content, ui::pt(8));
+    section_title(&content, "Assists");
+    ui::toggle(ui::make_id("as_gears"), next_row(&content, 52), "Automatic gears", &s.assist_auto_gears);
+    ui::toggle(ui::make_id("as_abs"), next_row(&content, 52), "Anti-lock brakes", &s.assist_abs);
+    ui::toggle(ui::make_id("as_tc"), next_row(&content, 52), "Traction help", &s.assist_traction);
+    ui::toggle(ui::make_id("as_stab"), next_row(&content, 52), "Stability help", &s.assist_stability);
+    ui::toggle(ui::make_id("as_steer"), next_row(&content, 52), "Steering help", &s.assist_steering);
+    cut_top(&content, ui::pt(8));
+    section_title(&content, "View");
+    const Str cams[] = {"Chase", "Cockpit", "TV"};
+    labelled_chips(&content, "camera", "Starting camera", cams, 3, &s.camera);
+    const Str units[] = {"km/h", "mph"};
+    labelled_chips(&content, "units", "Speed", units, 2, &s.units);
+    return content.y - start;
+}
+
 void bind_row(Rect* content, const char* action, const char* keys) {
     const ui::Theme& t = ui::theme();
     Rect r = cut_top(content, ui::pt(40));
@@ -121,11 +151,14 @@ f32 page_controls(Rect content) {
     bind_row(&content, "Throttle", "W   or   \xE2\x86\x91");
     bind_row(&content, "Brake / reverse", "S   or   \xE2\x86\x93");
     bind_row(&content, "Handbrake", "Space");
-    bind_row(&content, "Gear up / down", "E / Q");
+    bind_row(&content, "Gear up / down (manual)", "E / Q   or   Shift / Ctrl");
     bind_row(&content, "Change camera", "C");
-    bind_row(&content, "Pause", "Esc");
+    bind_row(&content, "Back on the road", "R");
+    bind_row(&content, "Pause", "Esc   or   P");
     Rect note = cut_top(&content, ui::pt(30));
-    ui::text(rect_inset(note, ui::pt(10), 0), "Changing keys arrives together with driving.", font::UI, ui::SIZE_SMALL, t.dim);
+    ui::text(rect_inset(note, ui::pt(10), 0),
+             "Controller: left stick steers, triggers drive and brake, A / B change gear, X handbrake, Y camera.", font::UI,
+             ui::SIZE_SMALL, t.dim);
     cut_top(&content, ui::pt(16));
 
     section_title(&content, "Controllers");
@@ -228,7 +261,7 @@ f32 page_about(Rect content) {
     if ((us == UpdateState::Available || us == UpdateState::Downloading || us == UpdateState::Ready) && ui_info.notes.count) {
         ui::text(cut_top(&content, ui::pt(26)), "What's new:", font::UI, ui::SIZE_SMALL, t.soft);
         for (u32 i = 0; i < Min((u32)ui_info.notes.count, 6u); i++) {
-            StrBuf line = str_format("â¢  %s", ui_info.notes[i].c_str());
+            StrBuf line = str_format("•  %s", ui_info.notes[i].c_str());
             ui::text_wrapped(cut_top(&content, ui::pt(24)), line.str(), font::UI, ui::SIZE_SMALL, t.dim);
         }
     }
@@ -244,6 +277,8 @@ f32 page_about(Rect content) {
 }
 
 }  // namespace
+
+void settings_select_tab(i32 tab) { g_tab = Clamp(tab, 0, 4); }
 
 void screen_settings(Rect area) {
     const ui::Theme& t = ui::theme();
@@ -265,13 +300,15 @@ void screen_settings(Rect area) {
         const char* name;
         ui::Icon icon;
     };
-    const Tab tabs[] = {{"Display", ui::Icon::Display}, {"Sound", ui::Icon::Sound}, {"Controls", ui::Icon::Gamepad}, {"About", ui::Icon::Info}};
+    const Tab tabs[] = {{"Display", ui::Icon::Display}, {"Sound", ui::Icon::Sound}, {"Driving", ui::Icon::Car},
+                        {"Controls", ui::Icon::Gamepad}, {"About", ui::Icon::Info}};
+    constexpr i32 TAB_COUNT = 5;
     if (narrow) {
-        Str names[4];
-        for (int i = 0; i < 4; i++) names[i] = tabs[i].name;
-        ui::chips(ui::make_id("tabs"), nav, names, 4, &g_tab);
+        Str names[TAB_COUNT];
+        for (int i = 0; i < TAB_COUNT; i++) names[i] = tabs[i].name;
+        ui::chips(ui::make_id("tabs"), nav, names, TAB_COUNT, &g_tab);
     } else {
-        for (i32 i = 0; i < 4; i++) {
+        for (i32 i = 0; i < TAB_COUNT; i++) {
             Rect r = cut_top(&nav, ui::pt(54));
             cut_top(&nav, ui::pt(6));
             if (ui::list_item(ui::make_id("tab", i), r, tabs[i].name, Str(), g_tab == i, tabs[i].icon)) g_tab = i;
@@ -289,7 +326,8 @@ void screen_settings(Rect area) {
     switch (g_tab) {
         case 0: used = page_display(page); break;
         case 1: used = page_sound(page); break;
-        case 2: used = page_controls(page); break;
+        case 2: used = page_driving(page); break;
+        case 3: used = page_controls(page); break;
         default: used = page_about(page); break;
     }
     ui::scroll_end();

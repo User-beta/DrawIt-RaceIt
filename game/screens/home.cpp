@@ -4,7 +4,9 @@
 #include "../../engine/platform.h"
 #include <stdio.h>
 
+#include "../drive_test.h"
 #include "../game.h"
+#include "../track/track_doc.h"
 #include "../track_library.h"
 #include "../updater.h"
 #include "version.h"
@@ -149,6 +151,14 @@ void draw_doodle(Rect r) {
     }
 }
 
+// Quick race: a freshly generated circuit, straight onto the grid (free practice until rivals arrive).
+void quick_race() {
+    static const char* const styles[] = {"gp", "flowing", "technical", "street"};
+    u32 seed = (u32)(plat::unix_time_ms() & 0x7FFFFFFF);
+    TrackDoc doc;
+    if (drive_doc_generate(styles[seed % 4], seed / 4 + 1, &doc)) drive_open(doc, 0);
+}
+
 }  // namespace
 
 void screen_home(Rect area) {
@@ -209,7 +219,7 @@ void screen_home(Rect area) {
     const Item items[item_count] = {
         {"Draw a track", "Sketch, shape and drive your own circuit", ui::Icon::Pencil, true},
         {"Circuits", circuits_sub, ui::Icon::Globe, false},
-        {"Quick race", "A fresh track and rivals in one tap", ui::Icon::Flag, false},
+        {"Quick race", "A fresh track, straight onto the grid", ui::Icon::Flag, false},
         {"Garage", "Your cars, paint and the car builder", ui::Icon::Car, false},
         {"Settings", "Display, sound and controls", ui::Icon::Gear, false},
     };
@@ -220,7 +230,7 @@ void screen_home(Rect area) {
             switch (i) {
                 case 0: go_to(ScreenId::Editor); break;
                 case 1: go_to(ScreenId::Tracks); break;
-                case 2: show_coming_soon("Quick race", "Racing against computer drivers is being built. It arrives after the track editor and the first drivable cars.", ui::Icon::Flag); break;
+                case 2: quick_race(); break;
                 case 3: show_coming_soon("Garage", "Cars, paint and the car builder are on the way.", ui::Icon::Car); break;
                 case 4: go_to(ScreenId::Settings); break;
             }

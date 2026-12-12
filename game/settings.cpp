@@ -43,6 +43,14 @@ void settings_load() {
     s.ui_sounds = json::get_bool(r, "ui_sounds", s.ui_sounds);
     s.graphics = Clamp(json::get_int(r, "graphics", s.graphics), 0, 2);
     s.check_updates = json::get_bool(r, "check_updates", s.check_updates);
+    s.handling = Clamp(json::get_int(r, "handling", s.handling), 0, 1);
+    s.assist_auto_gears = json::get_bool(r, "assist_auto_gears", s.assist_auto_gears);
+    s.assist_abs = json::get_bool(r, "assist_abs", s.assist_abs);
+    s.assist_traction = json::get_bool(r, "assist_traction", s.assist_traction);
+    s.assist_stability = json::get_bool(r, "assist_stability", s.assist_stability);
+    s.assist_steering = json::get_bool(r, "assist_steering", s.assist_steering);
+    s.camera = Clamp(json::get_int(r, "camera", s.camera), 0, 2);
+    s.units = Clamp(json::get_int(r, "units", s.units), 0, 1);
 }
 
 void settings_save() {
@@ -60,6 +68,14 @@ void settings_save() {
     w.field("ui_sounds", s.ui_sounds);
     w.field("graphics", s.graphics);
     w.field("check_updates", s.check_updates);
+    w.field("handling", s.handling);
+    w.field("assist_auto_gears", s.assist_auto_gears);
+    w.field("assist_abs", s.assist_abs);
+    w.field("assist_traction", s.assist_traction);
+    w.field("assist_stability", s.assist_stability);
+    w.field("assist_steering", s.assist_steering);
+    w.field("camera", s.camera);
+    w.field("units", s.units);
     w.end_object();
     out.append("\n");
     if (!plat::file_write_atomic(settings_path().str(), out.c_str(), out.len())) LOG_WARN("Could not save settings.json");

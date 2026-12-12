@@ -14,7 +14,7 @@ struct Coord {
     bool pct = false;
 };
 
-enum class Act : u8 { Move, Down, Up, Wheel, KeyDown, KeyUp, Char, Shot };
+enum class Act : u8 { Move, Down, Up, Wheel, KeyDown, KeyUp, Char, Shot, FocusLost };
 
 struct Action {
     Act type = Act::Move;
@@ -212,6 +212,15 @@ bool parse_line(Str line, u32 line_no) {
                 a.mods = 0;
             }
         end_frame();
+    } else if (str_eq(cmd, "keydown") || str_eq(cmd, "keyup")) {
+        // Holds a key down (or lets it go) until the matching keyup: driving needs held keys.
+        input::Key k = parse_key(str_trim(line));
+        if (k == input::Key::None) return false;
+        add(str_eq(cmd, "keydown") ? Act::KeyDown : Act::KeyUp).key = k;
+        end_frame();
+    } else if (str_eq(cmd, "focuslost")) {
+        add(Act::FocusLost);
+        end_frame();
     } else if (str_eq(cmd, "type")) {
         Str text = str_trim(line);
         for (usize i = 0; i < text.len; i++) add(Act::Char).codepoint = (u8)text.ptr[i];  // ASCII is enough for tests
@@ -285,6 +294,7 @@ void input_script_step(f32 width, f32 height, f32 scale) {
             case Act::KeyUp: e.type = input::EventType::KeyUp; e.key = a.key; e.mods = a.mods; break;
             case Act::Char: e.type = input::EventType::Char; e.codepoint = a.codepoint; break;
             case Act::Shot: g.shot = (i32)a.text; continue;
+            case Act::FocusLost: e.type = input::EventType::FocusLost; break;
         }
         input::push_event(e);
     }

@@ -72,12 +72,15 @@ bool mouse_down(MouseButton b);
 bool mouse_pressed(MouseButton b);
 bool mouse_released(MouseButton b);
 f32 wheel();
+bool focus_lost();  // the window lost the keyboard focus this frame
 bool last_input_was_touch();
 
 Str text_typed();  // UTF-8 text typed this frame
 
 const GamepadState& gamepad(u32 index);
 bool gamepad_pressed(u32 index, u32 button);
+// Makes a gamepad button press invisible for the rest of this frame (all pads).
+void consume_gamepad_button(u32 button);
 // Any connected pad, merged.
 GamepadState gamepad_any();
 bool gamepad_any_pressed(u32 button);

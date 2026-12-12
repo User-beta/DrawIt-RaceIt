@@ -273,18 +273,25 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_MOUSEMOVE: push_mouse(input::EventType::MouseMove, lp); return 0;
+        // Any held button captures the mouse, so a drag released outside the window still ends.
         case WM_LBUTTONDOWN:
+        case WM_RBUTTONDOWN:
+        case WM_MBUTTONDOWN:
             SetCapture(hwnd);
-            push_mouse(input::EventType::MouseDown, lp, input::MouseButton::Left);
+            push_mouse(input::EventType::MouseDown, lp,
+                       msg == WM_LBUTTONDOWN   ? input::MouseButton::Left
+                       : msg == WM_RBUTTONDOWN ? input::MouseButton::Right
+                                               : input::MouseButton::Middle);
             return 0;
         case WM_LBUTTONUP:
-            ReleaseCapture();
-            push_mouse(input::EventType::MouseUp, lp, input::MouseButton::Left);
+        case WM_RBUTTONUP:
+        case WM_MBUTTONUP:
+            if (!(wp & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON))) ReleaseCapture();
+            push_mouse(input::EventType::MouseUp, lp,
+                       msg == WM_LBUTTONUP   ? input::MouseButton::Left
+                       : msg == WM_RBUTTONUP ? input::MouseButton::Right
+                                             : input::MouseButton::Middle);
             return 0;
-        case WM_RBUTTONDOWN: push_mouse(input::EventType::MouseDown, lp, input::MouseButton::Right); return 0;
-        case WM_RBUTTONUP: push_mouse(input::EventType::MouseUp, lp, input::MouseButton::Right); return 0;
-        case WM_MBUTTONDOWN: push_mouse(input::EventType::MouseDown, lp, input::MouseButton::Middle); return 0;
-        case WM_MBUTTONUP: push_mouse(input::EventType::MouseUp, lp, input::MouseButton::Middle); return 0;
         case WM_MOUSEWHEEL: {
             input::Event e;
             e.type = input::EventType::MouseWheel;
@@ -386,7 +393,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     args.count = (i32)argv.count;
     args.values = argv.data;
 
-    g.headless = args.has("--render-test") || args.has("--headless") || args.has("--update-test") ||
+    g.headless = args.has("--render-test") || args.has("--headless") || args.has("--update-test") || args.has("--drive-test") ||
                  args.has("--version-report");
     if (g.headless || args.has("--console")) {
         if (AttachConsole(ATTACH_PARENT_PROCESS)) {

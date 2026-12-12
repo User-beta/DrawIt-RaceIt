@@ -277,6 +277,10 @@ bool updater_command_line(const AppArgs& args, i32* exit_code) {
     if (!do_check() || g.state != UpdateState::Available) {
         updater_message(&msg);
         printf("Update test: no update found: %s\n", msg.c_str());
+        if (args.has("--report")) {
+            StrBuf line = str_format("no update: %s\n", msg.c_str());
+            plat::file_write_atomic(args.value("--report"), line.c_str(), line.len());
+        }
         *exit_code = 1;
         return true;
     }

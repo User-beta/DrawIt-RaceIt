@@ -1,0 +1,10 @@
+# Headless drive test inputs (--drive-test ... --script): times in seconds after the green light.
+# Away from the grid (about 120 m), brake, then the brake pedal reverses the car (automatic gears)
+# backwards over the start line and on to about 80 m behind it (must not count as a lap), the R reset
+# (back on the road, facing forward), then the autopilot crosses the line forwards (still no lap: the
+# sectors were not driven) and drives two full laps. The report must show exactly two laps, the first
+# one invalid because of the reset.
+0 4 1 0 0
+4 26 0 1 0
+reset 26.5
+auto 27 600

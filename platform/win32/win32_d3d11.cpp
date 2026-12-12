@@ -66,7 +66,7 @@ struct State {
     ID3D11DepthStencilView* bb_dsv = nullptr;
     i32 bb_w = 0, bb_h = 0;
 
-    ID3D11SamplerState* samplers[3][2] = {};
+    ID3D11SamplerState* samplers[4][2] = {};  // [gfx::Filter][gfx::Wrap]
 
     Array<BufferRec> buffers;
     Array<TextureRec> textures;
@@ -353,14 +353,17 @@ bool gfx_init(HWND hwnd, i32 width, i32 height, bool warp, bool debug_layer) {
         return false;
     }
 
-    for (int f = 0; f < 3; f++) {
+    for (int f = 0; f < 4; f++) {
         for (int w = 0; w < 2; w++) {
             D3D11_SAMPLER_DESC s = {};
-            s.Filter = f == 0 ? D3D11_FILTER_MIN_MAG_MIP_LINEAR : f == 1 ? D3D11_FILTER_MIN_MAG_MIP_POINT : D3D11_FILTER_ANISOTROPIC;
+            s.Filter = f == 0   ? D3D11_FILTER_MIN_MAG_MIP_LINEAR
+                       : f == 1 ? D3D11_FILTER_MIN_MAG_MIP_POINT
+                       : f == 2 ? D3D11_FILTER_ANISOTROPIC
+                                : D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
             D3D11_TEXTURE_ADDRESS_MODE m = w == 0 ? D3D11_TEXTURE_ADDRESS_CLAMP : D3D11_TEXTURE_ADDRESS_WRAP;
             s.AddressU = s.AddressV = s.AddressW = m;
             s.MaxAnisotropy = f == 2 ? 8 : 1;
-            s.ComparisonFunc = D3D11_COMPARISON_NEVER;
+            s.ComparisonFunc = f == 3 ? D3D11_COMPARISON_LESS_EQUAL : D3D11_COMPARISON_NEVER;
             s.MinLOD = 0;
             s.MaxLOD = D3D11_FLOAT32_MAX;
             check(g.device->CreateSamplerState(&s, &g.samplers[f][w]), "CreateSamplerState");
@@ -482,7 +485,10 @@ Texture texture_create(const TextureDesc& desc, const void* pixels) {
     d.SampleDesc.Count = (UINT)Max(1, desc.samples);
     d.Usage = D3D11_USAGE_DEFAULT;
     bool depth = desc.format == Format::Depth32F;
-    d.BindFlags = depth ? (D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE) : D3D11_BIND_SHADER_RESOURCE;
+    // Multisampled depth can only be read by shaders from feature level 10.1 on.
+    bool readable = !(depth && desc.samples > 1 && g.level < D3D_FEATURE_LEVEL_10_1);
+    d.BindFlags = depth ? D3D11_BIND_DEPTH_STENCIL : 0u;
+    if (readable) d.BindFlags |= D3D11_BIND_SHADER_RESOURCE;
     if (!depth && (desc.render_target || desc.mipmaps)) d.BindFlags |= D3D11_BIND_RENDER_TARGET;
     if (desc.mipmaps) d.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
 
@@ -507,7 +513,7 @@ Texture texture_create(const TextureDesc& desc, const void* pixels) {
     sv.Format = depth ? DXGI_FORMAT_R32_FLOAT : d.Format;
     sv.ViewDimension = r.samples > 1 ? D3D11_SRV_DIMENSION_TEXTURE2DMS : D3D11_SRV_DIMENSION_TEXTURE2D;
     sv.Texture2D.MipLevels = (UINT)-1;
-    check(g.device->CreateShaderResourceView(tex, &sv, &r.srv), "CreateShaderResourceView");
+    if (readable) check(g.device->CreateShaderResourceView(tex, &sv, &r.srv), "CreateShaderResourceView");
     if (depth) {
         D3D11_DEPTH_STENCIL_VIEW_DESC dv = {};
         dv.Format = DXGI_FORMAT_D32_FLOAT;
@@ -593,7 +599,10 @@ Pipeline pipeline_create(const PipelineDesc& desc) {
     rd.FillMode = desc.wireframe ? D3D11_FILL_WIREFRAME : D3D11_FILL_SOLID;
     rd.CullMode = desc.cull == Cull::None ? D3D11_CULL_NONE : desc.cull == Cull::Back ? D3D11_CULL_BACK : D3D11_CULL_FRONT;
     rd.FrontCounterClockwise = TRUE;  // right-handed, counter-clockwise front faces
-    rd.DepthClipEnable = TRUE;
+    rd.DepthClipEnable = desc.depth_clip ? TRUE : FALSE;
+    rd.DepthBias = desc.depth_bias;
+    rd.SlopeScaledDepthBias = desc.slope_depth_bias;
+    rd.DepthBiasClamp = 0.0f;
     rd.ScissorEnable = desc.scissor ? TRUE : FALSE;
     rd.MultisampleEnable = desc.samples > 1 ? TRUE : FALSE;
     rd.AntialiasedLineEnable = FALSE;
@@ -636,8 +645,19 @@ void begin_pass(Texture color, Texture depth, const f32* clear_rgba, bool clear_
         h = g.textures[color.id].h;
         dsv = nullptr;
     }
-    if (depth.id && depth.id < g.textures.count) dsv = g.textures[depth.id].dsv;
-    g.ctx->OMSetRenderTargets(1, &rtv, dsv);
+    if (depth.id && depth.id < g.textures.count) {
+        dsv = g.textures[depth.id].dsv;
+        if (!color.id) {  // depth-only pass
+            rtv = nullptr;
+            w = g.textures[depth.id].w;
+            h = g.textures[depth.id].h;
+        }
+    }
+    // Shader inputs that are about to become targets would be unbound by the runtime with a warning.
+    ID3D11ShaderResourceView* none[4] = {};
+    g.ctx->PSSetShaderResources(0, 4, none);
+    g.ctx->VSSetShaderResources(0, 4, none);
+    g.ctx->OMSetRenderTargets(rtv ? 1 : 0, rtv ? &rtv : nullptr, dsv);
     if (clear_rgba && rtv) g.ctx->ClearRenderTargetView(rtv, clear_rgba);
     if (clear_depth && dsv) g.ctx->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, depth_value, 0);
     set_viewport(0, 0, (f32)w, (f32)h);
@@ -714,6 +734,19 @@ void resolve(Texture src, Texture dst) {
     TextureRec& s = g.textures[src.id];
     ID3D11Texture2D* target = dst.id ? g.textures[dst.id].tex : g.bb_tex;
     g.ctx->ResolveSubresource(target, 0, s.tex, 0, dxgi_format(s.format));
+}
+
+i32 msaa_supported(Format color, Format depth, i32 wanted) {
+    DXGI_FORMAT cf = dxgi_format(color);
+    DXGI_FORMAT df = depth == Format::Depth32F ? DXGI_FORMAT_D32_FLOAT : dxgi_format(depth);
+    for (i32 n = 8; n > 1; n /= 2) {
+        if (n > wanted) continue;
+        UINT qc = 0, qd = 0;
+        if (SUCCEEDED(g.device->CheckMultisampleQualityLevels(cf, (UINT)n, &qc)) && qc > 0 &&
+            SUCCEEDED(g.device->CheckMultisampleQualityLevels(df, (UINT)n, &qd)) && qd > 0)
+            return n;
+    }
+    return 1;
 }
 
 Stats stats() { return g.last_stats; }

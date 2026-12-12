@@ -13,6 +13,15 @@ struct Settings {
     bool ui_sounds = true;
     i32 graphics = 0;      // 0 full, 1 low, 2 lowest
     bool check_updates = true;
+    // Driving
+    i32 handling = 0;      // 0 Standard, 1 Formula handling (beta)
+    bool assist_auto_gears = true;
+    bool assist_abs = true;
+    bool assist_traction = true;
+    bool assist_stability = true;
+    bool assist_steering = true;
+    i32 camera = 0;        // 0 chase, 1 cockpit, 2 TV
+    i32 units = 0;         // 0 km/h, 1 mph
 };
 
 Settings& settings();

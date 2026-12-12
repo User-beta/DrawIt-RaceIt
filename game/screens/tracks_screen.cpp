@@ -196,11 +196,10 @@ void screen_tracks(Rect area) {
     draw_track_map(map_area, tr, g.lap_s, true);
 
     Rect b1 = cut_left(&foot, ui::pt(200));
-    if (ui::button(ui::make_id("race_here"), b1, "Race here", ui::ButtonKind::Primary, false, ui::Icon::Play)) {
-    }
+    if (ui::button(ui::make_id("race_here"), b1, "Drive", ui::ButtonKind::Primary, true, ui::Icon::Play)) drive_open_circuit(tr);
     cut_left(&foot, ui::pt(12));
     Rect b2 = cut_left(&foot, ui::pt(200));
     ui::button(ui::make_id("edit_copy"), b2, "Edit a copy", ui::ButtonKind::Secondary, false, ui::Icon::Pencil);
     cut_left(&foot, ui::pt(16));
-    ui::text(foot, "Driving arrives with the 3D update.", font::UI, ui::SIZE_SMALL, t.dim);
+    ui::text(foot, "Free practice on the real layout.", font::UI, ui::SIZE_SMALL, t.dim);
 }

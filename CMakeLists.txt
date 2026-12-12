@@ -55,10 +55,31 @@ add_library(drawit_track STATIC
 )
 target_link_libraries(drawit_track PUBLIC drawit_core)
 
+# ---- Driving simulation: track world, vehicle physics, autopilot, timing, ghosts (portable,
+# deterministic, unit tested; the headless drive test runs it without a window)
+add_library(drawit_sim STATIC
+    game/track/track_world.cpp
+    game/track/track_mesh.cpp
+    game/vehicle/ground.cpp
+    game/vehicle/car.cpp
+    game/vehicle/autopilot.cpp
+    game/vehicle/car_mesh.cpp
+    game/vehicle/car_geom.cpp
+    game/vehicle/car_formula.cpp
+    game/vehicle/car_kart.cpp
+    game/vehicle/car_rally.cpp
+    game/race/timing.cpp
+    game/race/ghost.cpp
+    game/race/drive_session.cpp
+)
+target_link_libraries(drawit_sim PUBLIC drawit_track)
+
 # ---- Engine (talks to the platform only through engine/platform.h and engine/gfx/gfx.h)
 add_library(drawit_engine STATIC
     engine/input/input.cpp
     engine/gfx/draw2d.cpp
+    engine/gfx/render3d.cpp
+    engine/gfx/proctex.cpp
     engine/ui/font.cpp
     engine/ui/ui.cpp
     engine/audio/audio.cpp
@@ -79,6 +100,10 @@ add_executable(DrawIt-RaceIt WIN32
     game/track/track_store.cpp
     game/input_script.cpp
     game/screens/editor_screen.cpp
+    game/screens/scene_test.cpp
+    game/screens/drive_screen.cpp
+    game/drive_test.cpp
+    game/engine_sound.cpp
     platform/win32/win32_main.cpp
     platform/win32/win32_system.cpp
     platform/win32/win32_d3d11.cpp
@@ -92,7 +117,7 @@ add_executable(DrawIt-RaceIt WIN32
 )
 target_include_directories(DrawIt-RaceIt PRIVATE "${CMAKE_BINARY_DIR}/generated" "${CMAKE_SOURCE_DIR}/res")
 target_link_options(DrawIt-RaceIt PRIVATE -municode)
-target_link_libraries(DrawIt-RaceIt PRIVATE drawit_engine drawit_track
+target_link_libraries(DrawIt-RaceIt PRIVATE drawit_engine drawit_sim drawit_track
     d3d11 dxgi dwrite windowscodecs ole32 shell32 user32 gdi32 winmm uuid winhttp bcrypt)
 # Game data next to the exe. Runs on every build (not only when the exe is relinked), and starts
 # from an empty folder so files removed from data\ do not linger in the build.
@@ -110,7 +135,9 @@ add_executable(drawit_tests
     tests/test_sharecode.cpp
     tests/test_track.cpp
     tests/test_generators.cpp
+    tests/test_vehicle.cpp
+    tests/test_world.cpp
 )
-target_link_libraries(drawit_tests PRIVATE drawit_core drawit_track)
+target_link_libraries(drawit_tests PRIVATE drawit_core drawit_sim drawit_track)
 enable_testing()
 add_test(NAME unit COMMAND drawit_tests)

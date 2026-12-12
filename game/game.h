@@ -4,7 +4,8 @@
 #include "../engine/gfx/draw2d.h"
 #include "../engine/ui/ui.h"
 
-enum class ScreenId : u8 { Home, Settings, Gallery, ComingSoon, Tracks, Editor };
+// Scene3D is a hidden developer screen (--screen scene3d) for checking the 3D renderer.
+enum class ScreenId : u8 { Home, Settings, Gallery, ComingSoon, Tracks, Editor, Scene3D, Drive };
 
 struct ComingSoonInfo {
     const char* title = "";
@@ -14,6 +15,7 @@ struct ComingSoonInfo {
 
 void go_to(ScreenId screen);
 void go_back();
+void go_home();  // straight back to the title screen (forgets the screens in between)
 ScreenId current_screen();
 void show_coming_soon(const char* title, const char* text, ui::Icon icon);
 const ComingSoonInfo& coming_soon_info();
@@ -21,14 +23,38 @@ const ComingSoonInfo& coming_soon_info();
 // Screen functions (game/screens/*.cpp). Each draws and handles one frame.
 void screen_home(Rect area);
 void screen_settings(Rect area);
+void settings_select_tab(i32 tab);  // 0 display, 1 sound, 2 driving, 3 controls, 4 about
 void screen_gallery(Rect area);
 void screen_coming_soon(Rect area);
 void screen_tracks(Rect area);
 void screen_editor(Rect area);
+void screen_scene3d(Rect area);  // game/screens/scene_test.cpp
+struct AppArgs;
+// Car showcase options of the test scene (--scene-car, --scene-view, --scene-livery, --scene-lod).
+void scene3d_apply_args(const AppArgs& args);
 // Opens the editor with a generated layout (style: gp, flowing, technical, street, oval, kart, rally;
 // empty = keep the current document). Used by --screen editor --generator <style> --seed <n>.
 void editor_open_generated(Str style, u32 seed);
 void editor_shutdown();  // saves the editor's autosave
+// The editor's current track can be driven (it builds into a valid shape).
+bool editor_track_drivable();
+// Opens the drive screen on the editor's current track (does nothing when it is not drivable).
+void editor_drive();
+
+// Driving (game/screens/drive_screen.cpp). The drive screen returns to the screen it was opened from.
+struct TrackDoc;
+struct TrackInfo;
+struct AppArgs;
+void screen_drive(Rect area);
+// Builds the track and opens the drive screen. hash: key for the saved ghost (0 = from the document).
+// Returns false (and shows a message) if the track cannot be driven.
+bool drive_open(const TrackDoc& doc, u32 hash);
+bool drive_open_circuit(const TrackInfo& t);
+// A real circuit as a drivable document and its ghost key (the drive screen and --drive-test --circuit).
+bool drive_circuit_doc(const TrackInfo& t, TrackDoc* doc, u32* hash);
+// Command-line options for render tests (--camera chase|cockpit|tv, --handling standard|beta, --laps n).
+void drive_apply_args(const AppArgs& args);
+void drive_shutdown();
 
 struct TrackInfo;
 // Draws a circuit map fitted into r; car_s >= 0 shows a car at that distance along the lap.

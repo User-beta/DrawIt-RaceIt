@@ -18,6 +18,8 @@ enum class TrackKind : u8 { Circuit, Kart, Rally };  // Rally = open stage from 
 
 constexpr f32 TRACK_SPACING_M = 2.0f;
 constexpr u32 TRACK_MAX_CTRL = 400;
+constexpr u32 TRACK_MAX_CROSSINGS = 32;      // more makes the shape invalid (a scribble, not a track)
+constexpr f32 TRACK_MAX_COORD = 100000.0f;  // metres from the origin; the share-code range
 constexpr u32 TRACK_NAME_MAX = 40;  // bytes of UTF-8
 
 struct TrackLimits {
@@ -51,6 +53,7 @@ enum class TrackIssueType : u8 {
     TightCorner,    // radius below the kind's minimum for this width (warning)
     NearOverlap,    // two parts of the road closer than about a road width without crossing (warning)
     Crossing,       // the line crosses itself: becomes a bridge (information)
+    TooManyCrossings,  // more than TRACK_MAX_CROSSINGS crossings: the shape is not valid
 };
 struct TrackIssue {
     TrackIssueType type;
@@ -78,6 +81,7 @@ struct TrackShape {
     Vec2 pivot;
     Array<Corner> corners;     // in order along the line
     Array<Crossing> crossings;
+    bool too_many_crossings = false;
     Array<TrackIssue> issues;
     f32 min_radius = 0;
     f32 longest_straight = 0;  // longest run with |curvature| < 1/400 m

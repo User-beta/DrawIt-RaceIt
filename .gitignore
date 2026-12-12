@@ -7,3 +7,6 @@
 *.log
 __pycache__/
 /tools/circuits/cache/
+
+# Stray screenshots from test runs in the repo root
+/*.png

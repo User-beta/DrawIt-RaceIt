@@ -20,6 +20,13 @@ f32 master_volume();
 u32 play(const Sound* sound, f32 volume = 1.0f, f32 pan = 0.0f, f32 pitch = 1.0f);
 void stop_all();
 
+// Streams: sound generated while it plays (engine, tyres, wind). fn runs on the audio thread with
+// the mixer lock held and ADDS frames of interleaved stereo samples to out; keep it short and never
+// call other audio functions from it. Returns a stream id (0 when audio is off or no slot is free).
+typedef void (*StreamFn)(f32* out, u32 frames, void* user);
+u32 stream_start(StreamFn fn, void* user);
+void stream_stop(u32 id);  // after it returns, fn is not running and is never called again
+
 // Simple synthesis helpers for interface sounds.
 enum class Wave : u8 { Sine, Triangle, Square, Noise };
 void synth_tone(Sound* out, Wave wave, f32 freq_start, f32 freq_end, f32 seconds, f32 attack, f32 decay_rate,

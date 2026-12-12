@@ -10,6 +10,7 @@ namespace audio {
 namespace {
 
 constexpr u32 MAX_VOICES = 32;
+constexpr u32 MAX_STREAMS = 4;
 
 struct Voice {
     const Sound* sound = nullptr;
@@ -19,9 +20,16 @@ struct Voice {
     u32 id = 0;
 };
 
+struct Stream {
+    StreamFn fn = nullptr;
+    void* user = nullptr;
+    u32 id = 0;
+};
+
 struct State {
     plat::Mutex lock;
     Voice voices[MAX_VOICES];
+    Stream streams[MAX_STREAMS];
     u32 next_id = 1;
     f32 master = 0.8f;
     f32 master_smooth = 0.8f;
@@ -50,6 +58,8 @@ void mix(f32* out, u32 frames, void*) {
             v.pos += v.step;
         }
     }
+    for (Stream& st : g.streams)
+        if (st.fn) st.fn(out, frames, st.user);
     f32 target = g.master;
     plat::mutex_unlock(&g.lock);
     // Master volume (smoothed to avoid clicks) and a soft limiter.
@@ -110,6 +120,29 @@ u32 play(const Sound* sound, f32 volume, f32 pan, f32 pitch) {
 void stop_all() {
     plat::mutex_lock(&g.lock);
     for (Voice& v : g.voices) v.sound = nullptr;
+    plat::mutex_unlock(&g.lock);
+}
+
+u32 stream_start(StreamFn fn, void* user) {
+    if (!g.running || !fn) return 0;
+    u32 id = 0;
+    plat::mutex_lock(&g.lock);
+    for (Stream& st : g.streams)
+        if (!st.fn) {
+            st.fn = fn;
+            st.user = user;
+            st.id = id = g.next_id++;
+            break;
+        }
+    plat::mutex_unlock(&g.lock);
+    return id;
+}
+
+void stream_stop(u32 id) {
+    if (id == 0) return;
+    plat::mutex_lock(&g.lock);
+    for (Stream& st : g.streams)
+        if (st.id == id) st = Stream();
     plat::mutex_unlock(&g.lock);
 }
 

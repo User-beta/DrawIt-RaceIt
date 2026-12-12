@@ -1,5 +1,17 @@
 # Release notes
 
+## DrawIt-RaceIt 0.1.2
+
+- New: draw a track and drive it. Press Drive in the track editor (or Enter) and you are on the grid in 3D within seconds. The real-world circuits can be driven too, and Quick race puts you on a freshly generated track.
+- Three cars, all new and detailed: a single-seater for circuits, a kart for kart tracks and a rally car for rally stages, with eight colour schemes and race numbers.
+- Standard handling is quick and arcade-like: steering costs no speed, the brakes never lock, the car never spins out, and the handbrake (Space) drifts. Hold the throttle through the start lights for a good launch. Grass and gravel slow you down hard.
+- Formula handling (beta) is a more detailed model for those who want it, off by default. Automatic gears and the driving assists are in Settings > Driving.
+- Keyboard and controller. Cameras: chase (it pulls back and widens with speed), cockpit and TV, and a free camera around the car while paused.
+- Start lights, lap and sector times, a live gap to your best lap, track limits, and a see-through ghost of your best lap that is kept for next time.
+- Engine sound made by the game itself, with tyre squeal and wind.
+- Settings > Driving: handling, assists, starting camera and km/h or mph.
+- Track editor fixes: undo after opening another track no longer saves over the wrong file, scribbles with too many crossings are refused, very far zoom stays fast, and a mouse drag released outside the window ends properly.
+
 ## DrawIt-RaceIt 0.0.4
 
 - New: the track editor. Draw a circuit with your mouse or finger, move its dots, change length, width and smoothing, and switch between circuit, kart and rally stage.

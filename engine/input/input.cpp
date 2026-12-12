@@ -20,6 +20,7 @@ struct State {
     bool mouse_pressed[(u32)MouseButton::Count] = {};
     bool mouse_released[(u32)MouseButton::Count] = {};
     f32 wheel = 0;
+    bool focus_lost = false;
     bool touch = false;
     bool mouse_consumed = false;
 
@@ -62,6 +63,7 @@ void begin_frame() {
     memset(g.mouse_pressed, 0, sizeof(g.mouse_pressed));
     memset(g.mouse_released, 0, sizeof(g.mouse_released));
     g.wheel = 0;
+    g.focus_lost = false;
     g.text.clear();
     g.mouse_prev = g.mouse;
     g.mouse_consumed = false;
@@ -112,6 +114,7 @@ void begin_frame() {
                 g.wheel += e.wheel;
                 break;
             case EventType::FocusLost:
+                g.focus_lost = true;
                 for (u32 i = 0; i < (u32)Key::Count; i++) {
                     if (g.keys[i]) g.released[i] = true;
                     g.keys[i] = false;
@@ -139,6 +142,7 @@ bool mouse_down(MouseButton b) { return !g.mouse_consumed && g.mouse_buttons[(u3
 bool mouse_pressed(MouseButton b) { return !g.mouse_consumed && g.mouse_pressed[(u32)b]; }
 bool mouse_released(MouseButton b) { return !g.mouse_consumed && g.mouse_released[(u32)b]; }
 f32 wheel() { return g.mouse_consumed ? 0.0f : g.wheel; }
+bool focus_lost() { return g.focus_lost; }
 bool last_input_was_touch() { return g.touch; }
 
 Str text_typed() { return g.text.str(); }
@@ -146,6 +150,10 @@ Str text_typed() { return g.text.str(); }
 const GamepadState& gamepad(u32 index) {
     static GamepadState none;
     return index < MAX_GAMEPADS ? g.pads[index] : none;
+}
+
+void consume_gamepad_button(u32 button) {
+    for (u32 i = 0; i < MAX_GAMEPADS; i++) g.pad_prev_buttons[i] |= g.pad_buttons_at_frame[i] & button;
 }
 
 bool gamepad_pressed(u32 index, u32 button) {

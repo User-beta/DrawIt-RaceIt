@@ -115,12 +115,17 @@ Write-Host "Built: $portable"
 if ($Test) {
     $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NWorks.DrawItRaceIt'
     if (Test-Path $key) {
-        Write-Host 'DrawIt-RaceIt is installed on this PC, so the install test is skipped (it would update that copy).' -ForegroundColor Yellow
+        Write-Host 'DrawIt-RaceIt is installed for this user, so the install test is skipped (it would update that copy).' -ForegroundColor Yellow
         exit 0
     }
+    # /CURRENTUSER: an all-users copy in Program Files (HKLM) must be ignored. Without it Setup finds
+    # that copy and updates it in place instead of installing into the test folder.
     $dir = Join-Path $env:TEMP ('DrawItRaceIt-InstallTest-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-    $p = Start-Process -FilePath $setupExe -ArgumentList @('/S', "`"/D=$dir`"", '/NOSTARTMENU', '/NODESKTOP') -Wait -PassThru
+    $p = Start-Process -FilePath $setupExe -ArgumentList @('/S', '/CURRENTUSER', "`"/D=$dir`"", '/NOSTARTMENU', '/NODESKTOP') -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw "Silent install failed (exit $($p.ExitCode)); see $env:TEMP\DrawItRaceIt-Setup.log" }
+    $loc = (Get-ItemProperty $key -ErrorAction SilentlyContinue).InstallLocation
+    # Compare folder names only: $env:TEMP may be an 8.3 short path while Setup stores the long one.
+    if (-not $loc -or (Split-Path $loc -Leaf) -ne (Split-Path $dir -Leaf)) { throw "Install test: Setup installed to '$loc' instead of the test folder $dir" }
     foreach ($f in @('DrawIt-RaceIt.exe', 'Uninstall.exe', 'LICENSE.txt', 'data\shaders\ui2d.hlsl')) {
         if (-not (Test-Path (Join-Path $dir $f))) { throw "Install test: $f is missing" }
     }

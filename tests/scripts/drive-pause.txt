@@ -1,0 +1,6 @@
+# Drive screen: let the car drive for a while (autopilot), then press Escape to open the pause menu.
+# Run with: --screen drive --generator gp --seed 3 --autopilot --size 1280x720 --scale 1
+# The render test (tools/build.ps1, drive-pause-100) saves the paused frame.
+wait 420
+key escape
+wait 30

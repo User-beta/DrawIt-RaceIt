@@ -11,6 +11,8 @@
 //   path [button] <x> <y> <x> <y> ... press at the first point, move through the rest, release
 //   wheel <x> <y> <notches>
 //   key <combo>                       e.g. ctrl+z, ctrl+shift+z, delete, f, escape
+//   keydown <key>   keyup <key>       hold a key (e.g. up, left) over several frames
+//   focuslost                         as if the window lost the keyboard focus
 //   type <text>                       the rest of the line
 //   shot <file.png>                   saves the frame after it is drawn
 #pragma once

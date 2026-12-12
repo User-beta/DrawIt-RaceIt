@@ -47,6 +47,7 @@ if ($Test) {
         @{ name = 'home-100';       args = @('--screen', 'home', '--size', '1280x720', '--scale', '1') },
         @{ name = 'home-175';       args = @('--screen', 'home', '--size', '2240x1260', '--scale', '1.75') },
         @{ name = 'settings-100';   args = @('--screen', 'settings', '--size', '1280x720', '--scale', '1') },
+        @{ name = 'settings-driving-175'; args = @('--screen', 'settings', '--tab', '2', '--size', '2240x1260', '--scale', '1.75') },
         @{ name = 'gallery-light';  args = @('--screen', 'gallery', '--size', '1280x720', '--scale', '1', '--theme', '1') },
         @{ name = 'home-neon-small'; args = @('--screen', 'home', '--size', '960x600', '--scale', '1', '--theme', '2') },
         @{ name = 'circuits-100';   args = @('--screen', 'tracks', '--track', 'montecarlo', '--size', '1280x720', '--scale', '1') },
@@ -56,7 +57,12 @@ if ($Test) {
         @{ name = 'editor-rally-175'; args = @('--screen', 'editor', '--size', '2240x1260', '--scale', '1.75', '--generator', 'rally', '--seed', '2') },
         @{ name = 'editor-street-narrow'; args = @('--screen', 'editor', '--size', '960x600', '--scale', '1', '--generator', 'street', '--seed', '5') },
         # Scripted: draws a loop with the mouse, then switches to the Dots tool.
-        @{ name = 'editor-draw-100'; args = @('--screen', 'editor', '--size', '1280x720', '--scale', '1', '--input-script', (Join-Path $root 'tests\scripts\editor-draw.txt')) }
+        @{ name = 'editor-draw-100'; args = @('--screen', 'editor', '--size', '1280x720', '--scale', '1', '--input-script', (Join-Path $root 'tests\scripts\editor-draw.txt')) },
+        # Driving: the autopilot drives a generated track; the frame is saved after --frames frames (60 per second).
+        @{ name = 'drive-chase-100'; args = @('--screen', 'drive', '--generator', 'gp', '--seed', '3', '--autopilot', '--camera', 'chase', '--frames', '840', '--size', '1280x720', '--scale', '1') },
+        @{ name = 'drive-cockpit-175'; args = @('--screen', 'drive', '--generator', 'gp', '--seed', '3', '--autopilot', '--camera', 'cockpit', '--frames', '660', '--size', '2240x1260', '--scale', '1.75') },
+        @{ name = 'drive-pause-100'; args = @('--screen', 'drive', '--generator', 'gp', '--seed', '3', '--autopilot', '--frames', '2', '--size', '1280x720', '--scale', '1', '--input-script', (Join-Path $root 'tests\scripts\drive-pause.txt')) },
+        @{ name = 'drive-rally-100'; args = @('--screen', 'drive', '--generator', 'rally', '--seed', '2', '--autopilot', '--camera', 'tv', '--frames', '780', '--size', '1280x720', '--scale', '1') }
     )
     $failed = 0
     foreach ($c in $cases) {
@@ -70,6 +76,49 @@ if ($Test) {
             $failed++
         } else {
             Write-Host "Render test $($c.name): $png"
+        }
+    }
+    if ($failed) { exit 1 }
+
+    # Headless drive test: the autopilot drives each case twice through the game's own session code.
+    # Every lap (or the rally stage) must be completed, and both runs must end in the same car state
+    # hash (the driving is deterministic).
+    $dout = Join-Path $root 'out\drive-tests'
+    New-Item -ItemType Directory -Force $dout | Out-Null
+    $drives = @(
+        @{ name = 'gp3-standard'; args = @('--generator', 'gp', '--seed', '3', '--handling', 'standard') },
+        @{ name = 'gp3-beta';     args = @('--generator', 'gp', '--seed', '3', '--handling', 'beta') },
+        @{ name = 'kart5';        args = @('--generator', 'kart', '--seed', '5') },
+        @{ name = 'rally2';       args = @('--generator', 'rally', '--seed', '2') },
+        # A figure-8: the crossing must not confuse the track position or the lap count.
+        @{ name = 'figure8';      args = @('--track-file', (Join-Path $root 'tests/tracks/figure8.json')) },
+        # Scripted: backwards over the start line (no lap), the R reset, then the autopilot.
+        @{ name = 'gp3-reverse-reset'; args = @('--generator', 'gp', '--seed', '3', '--script', (Join-Path $root 'tests\scripts\drive-reverse-reset.txt'));
+           expect = '^lap 1 \S+ invalid, lap 2 \S+ valid$' }
+    )
+    foreach ($d in $drives) {
+        $hashes = @()
+        foreach ($pass in 1, 2) {
+            $rep = Join-Path $dout "$($d.name)-$pass.txt"
+            if (Test-Path $rep) { Remove-Item $rep }
+            $a = @('--drive-test', $rep, '--user-dir', $userDir) + $d.args
+            $p = Start-Process -FilePath $exe -ArgumentList ($a | ForEach-Object { '"' + $_ + '"' }) -Wait -PassThru -NoNewWindow
+            if ($p.ExitCode -ne 0 -or -not (Test-Path $rep)) {
+                Write-Host "Drive test $($d.name) run $pass failed (exit $($p.ExitCode))" -ForegroundColor Red
+                $failed++
+                continue
+            }
+            $hashes += ((Get-Content $rep) | Where-Object { $_ -like 'hash *' })
+            $laps = ((Get-Content $rep) | Where-Object { $_ -like 'lap *' }) -join ', '
+        }
+        if ($hashes.Count -eq 2 -and $hashes[0] -ne $hashes[1]) {
+            Write-Host "Drive test $($d.name): runs differ ($($hashes[0]) / $($hashes[1]))" -ForegroundColor Red
+            $failed++
+        } elseif ($d.expect -and $laps -notmatch $d.expect) {
+            Write-Host "Drive test $($d.name): unexpected laps ($laps)" -ForegroundColor Red
+            $failed++
+        } elseif ($hashes.Count -eq 2) {
+            Write-Host "Drive test $($d.name): $laps; $($hashes[0]) (same twice)"
         }
     }
     if ($failed) { exit 1 }

@@ -110,7 +110,9 @@ void smooth_line(Array<Vec2>* line, bool closed, f32 smoothing, f32 target_len) 
     f32 len = polyline_length(line->data, line->count, closed);
     if (!(len > 0.0f)) return;
     // Quadratic, so the low end of the slider makes fine adjustments.
-    u32 passes = Max(1u, (u32)roundf(smoothing * smoothing * SMOOTH_MAX_PASSES));
+    // From the whole percent, so 0.1f and 0.1 (slider vs share code) give the same count.
+    u32 pct = (u32)roundf(Clamp(smoothing, 0.0f, 1.0f) * 100.0f);
+    u32 passes = Max(1u, (pct * pct * (u32)SMOOTH_MAX_PASSES + 5000u) / 10000u);
 
     Array<Vec2> coarse;
     resample_even(line->data, line->count, closed, len / (closed ? SMOOTH_POINTS : SMOOTH_POINTS - 1.0f), &coarse);
@@ -336,14 +338,20 @@ void find_crossings(TrackShape* out) {
     Array<Crossing> all;
     self_intersections(out->pts.data, out->pts.count, out->closed, &all);
     out->crossings.clear();
+    out->too_many_crossings = false;
     for (const Crossing& c : all) {
+        // The list is sorted by seg_a, so duplicates sit next to each other; the first two are also
+        // checked, for a crossing exactly at the start point of a loop (last and first segment).
         bool dup = false;
-        for (const Crossing& k : out->crossings) {
-            bool near_a = c.seg_a - k.seg_a <= 1;  // c.seg_a >= k.seg_a (sorted)
-            bool near_b = (c.seg_b > k.seg_b ? c.seg_b - k.seg_b : k.seg_b - c.seg_b) <= 1;
-            if (near_a && near_b && length_sq(c.pos - k.pos) < 1e-4f) dup = true;
+        u32 kc = out->crossings.count;
+        for (u32 j = kc > 8 ? kc - 8 : 0; j < kc && !dup; j++) dup = length_sq(c.pos - out->crossings[j].pos) < 1e-4f;
+        for (u32 j = 0; j < Min(kc, 2u) && !dup; j++) dup = length_sq(c.pos - out->crossings[j].pos) < 1e-4f;
+        if (dup) continue;
+        if (out->crossings.count >= TRACK_MAX_CROSSINGS) {
+            out->too_many_crossings = true;
+            break;
         }
-        if (!dup) out->crossings.push(c);
+        out->crossings.push(c);
     }
 }
 
@@ -616,7 +624,9 @@ void track_doc_sanitize(TrackDoc* doc) {
     // Non-finite points cannot be drawn or built; extra points beyond the limit are dropped.
     u32 kept = 0;
     for (u32 i = 0; i < doc->ctrl.count && kept < TRACK_MAX_CTRL; i++) {
-        if (finite2(doc->ctrl[i])) doc->ctrl[kept++] = doc->ctrl[i];
+        Vec2 q = doc->ctrl[i];
+        // Same range as share codes (100 km); anything further out is a damaged or crafted file.
+        if (finite2(q) && fabsf(q.x) <= TRACK_MAX_COORD && fabsf(q.y) <= TRACK_MAX_COORD) doc->ctrl[kept++] = q;
     }
     doc->ctrl.resize(kept);
 }
@@ -685,6 +695,11 @@ bool track_build(const TrackDoc& doc, TrackShape* out) {
     find_crossings(out);
     for (const Crossing& c : out->crossings) {
         add_issue(out, TrackIssueType::Crossing, crossing_s(*out, c.seg_a, c.t_a), c.pos);
+    }
+    if (out->too_many_crossings) {
+        // A scribble that crosses itself everywhere cannot be built into bridges; it stays drawable.
+        add_issue(out, TrackIssueType::TooManyCrossings, 0.0f, out->pts[0]);
+        out->valid = false;
     }
     find_near_overlaps(out, width);
     sort_issues(&out->issues);
@@ -963,7 +978,7 @@ bool track_from_share_code(Str code, TrackDoc* doc) {
     doc->kind = (TrackKind)kind;
     doc->length_m = (f32)length;
     doc->width_m = (f32)((f64)width10 / 10.0);
-    doc->smoothing = (f32)((f64)smooth100 / 100.0);
+    doc->smoothing = (f32)smooth100 * 0.01f;  // the same value the slider and generators store
     doc->generator = generator;
     doc->seed = seed;
     doc->ctrl = static_cast<Array<Vec2>&&>(pts);

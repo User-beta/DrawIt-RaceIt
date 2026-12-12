@@ -40,7 +40,9 @@ struct VertexAttr {
 enum class Blend : u8 { Opaque, Alpha, Premultiplied, Additive };
 enum class Cull : u8 { None, Back, Front };
 enum class Depth : u8 { None, Test, TestWrite, TestGreater, TestGreaterWrite };
-enum class Filter : u8 { Linear, Nearest, Anisotropic };
+// Shadow: a comparison sampler for depth textures (SampleCmp, "lit when reference <= stored depth"),
+// with bilinear filtering of the comparison results.
+enum class Filter : u8 { Linear, Nearest, Anisotropic, Shadow };
 enum class Wrap : u8 { Clamp, Repeat };
 
 struct PipelineDesc {
@@ -54,6 +56,13 @@ struct PipelineDesc {
     bool scissor = false;
     bool wireframe = false;
     i32 samples = 1;
+    // Depth bias in the rasterizer (shadow maps): constant (in the depth format's units) and
+    // scaled by the triangle's depth slope.
+    i32 depth_bias = 0;
+    f32 slope_depth_bias = 0.0f;
+    // false: geometry outside the near/far range is clamped instead of clipped ("pancaking" casters
+    // that lie between the sun and a shadow cascade).
+    bool depth_clip = true;
 };
 
 struct Stats {
@@ -77,7 +86,8 @@ void pipeline_destroy(Pipeline p);
 
 // ---- Frame
 void backbuffer_size(i32* w, i32* h);
-// Starts drawing into the back buffer (color == 0) or into textures.
+// Starts drawing into the back buffer (color == 0) or into textures. color == 0 with a depth texture
+// is a depth-only pass (shadow maps): no colour target is bound.
 void begin_pass(Texture color, Texture depth, const f32* clear_rgba, bool clear_depth, f32 depth_value = 1.0f);
 void set_viewport(f32 x, f32 y, f32 w, f32 h);
 void set_scissor(i32 x, i32 y, i32 w, i32 h);
@@ -89,6 +99,8 @@ void bind_texture(u32 slot, Texture t, Filter filter = Filter::Linear, Wrap wrap
 void draw(u32 vertex_count, u32 first_vertex);
 void draw_indexed(u32 index_count, u32 first_index, i32 base_vertex);
 void resolve(Texture msaa_source, Texture target);
+// Highest multisample count <= wanted (1, 2, 4 or 8) that render targets of both formats support.
+i32 msaa_supported(Format color, Format depth, i32 wanted);
 
 Stats stats();  // counters of the previous frame
 // Copies the back buffer into RGBA8 pixels (for tests and screenshots).

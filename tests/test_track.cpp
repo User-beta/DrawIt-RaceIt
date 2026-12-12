@@ -2,6 +2,7 @@
 #include "../game/track/track_doc.h"
 #include "test.h"
 
+#include <stdio.h>
 #include <string.h>
 
 namespace {
@@ -489,4 +490,56 @@ TEST(track_stroke_straight_triangle) {
     doc.ctrl.copy_from(ctrl);
     TrackShape shape;
     CHECK(track_build(doc, &shape) && shape.valid);
+}
+
+TEST(track_smoothing_share_round_trip_10_30) {
+    // 10 % and 30 % used to pick the smoothing pass count from the float's last bit, so a shared
+    // track built differently for the receiver.
+    const u32 pcts[3] = {10, 30, 55};
+    for (u32 pct : pcts) {
+        TrackDoc doc;
+        doc.kind = TrackKind::Circuit;
+        doc.length_m = 2500;
+        doc.width_m = 12;
+        doc.smoothing = (f32)pct * 0.01f;
+        const Vec2 pts[7] = {Vec2(0, 0), Vec2(300, -40), Vec2(520, 120), Vec2(430, 380), Vec2(200, 300), Vec2(60, 420), Vec2(-120, 200)};
+        for (const Vec2& p : pts) doc.ctrl.push(p);
+        CHECK(track_normalize(&doc));
+        StrBuf code, code2;
+        track_to_share_code(doc, &code);
+        TrackDoc back;
+        CHECK(track_from_share_code(code.str(), &back));
+        TrackShape a, b;
+        CHECK(track_build(doc, &a) && track_build(back, &b));
+        CHECK(a.pts.count == b.pts.count);
+        f32 worst = 0;
+        for (u32 i = 0; i < a.pts.count && i < b.pts.count; i++) worst = Max(worst, length(a.pts[i] - b.pts[i]));
+        printf("smoothing %u%%: worst %.4f m\n", pct, worst);
+        CHECK(worst < 0.5f);
+        CHECK(fabsf(b.scale - 1.0f) < 1e-3f);
+    }
+}
+
+TEST(track_far_points_and_scribbles_are_rejected) {
+    TrackDoc doc;
+    doc.kind = TrackKind::Circuit;
+    doc.ctrl.push(Vec2(1e17f, 1e17f));
+    doc.ctrl.push(Vec2(1e17f, 0));
+    doc.ctrl.push(Vec2(0, 0));
+    track_doc_sanitize(&doc);
+    CHECK(doc.ctrl.count == 1);
+    // A 400-point star crosses itself tens of thousands of times: capped quickly and not valid.
+    TrackDoc star;
+    star.kind = TrackKind::Circuit;
+    star.length_m = 7000;
+    star.width_m = 12;
+    star.smoothing = 0;
+    for (u32 i = 0; i < 400; i++) {
+        f32 a = 6.2831853f * (f32)((i * 199) % 400) / 400.0f;
+        star.ctrl.push(Vec2(1000 * cosf(a), 1000 * sinf(a)));
+    }
+    TrackShape sh;
+    track_build(star, &sh);
+    CHECK(!sh.valid);
+    CHECK(sh.crossings.count <= TRACK_MAX_CROSSINGS);
 }

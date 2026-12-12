@@ -88,6 +88,7 @@ const ui::Id OPEN_MODAL = 0x6f70656e5f747261ull;
 const ui::Id SHARE_MODAL = 0x73686172655f7472ull;
 
 bool any_modal() { return ui::modal_is_open(OPEN_MODAL) || ui::modal_is_open(SHARE_MODAL); }
+void drive_now();
 
 // ---------------------------------------------------------------------------------------------
 // Document helpers
@@ -189,14 +190,25 @@ void set_kind(TrackKind kind) {
     after_replace();
 }
 
+// Undo/redo across an Open or New must not keep the other file's name, or Save would overwrite it.
+void forget_file_if_other_track(const StrBuf& name_before) {
+    if (!str_eq(name_before.str(), g.doc.name.str()) || g.doc.name.len() == 0) g.file.clear();
+}
+
 void undo() {
+    StrBuf before;
+    before.set(g.doc.name.str());
     if (!g.history.undo_step(&g.doc)) return;
+    forget_file_if_other_track(before);
     g.selected_dot = -1;
     mark_changed(true);
 }
 
 void redo() {
+    StrBuf before;
+    before.set(g.doc.name.str());
     if (!g.history.redo_step(&g.doc)) return;
+    forget_file_if_other_track(before);
     g.selected_dot = -1;
     mark_changed(true);
 }
@@ -522,6 +534,7 @@ void shortcuts() {
     if (ctrl && input::key_pressed(input::Key::Y)) redo();
     if (ctrl && input::key_pressed(input::Key::S)) save_track();
     if (!ctrl && input::key_pressed(input::Key::F)) g.fit_pending = true;
+    if (!ctrl && (input::key_pressed(input::Key::Enter) || input::key_pressed(input::Key::KpEnter))) drive_now();
     if (input::key_pressed_repeat(input::Key::Equals) || input::key_pressed_repeat(input::Key::KpAdd))
         zoom_at(g.canvas.center(), 1.25f);
     if (input::key_pressed_repeat(input::Key::Minus) || input::key_pressed_repeat(input::Key::KpSubtract))
@@ -556,12 +569,16 @@ void draw_grid(Rect r) {
         f32 a = smoothstep(pt(6), pt(36), level * g.zoom) * weight;
         return color_alpha(t.line_soft, a);
     };
-    for (i64 k = (i64)floorf(w0.x / step); (f32)k * step <= w1.x; k++) {
+    f64 k0_x = floor((f64)w0.x / step), k1_x = floor((f64)w1.x / step);
+    if (!(k1_x - k0_x < 2000.0)) return;  // far-out or broken view: no grid rather than millions of lines
+    for (i64 k = (i64)k0_x; k <= (i64)k1_x; k++) {
         i64 metres = k * (i64)step;
         f32 x = roundf(to_screen(Vec2((f32)metres, 0)).x);
         cv->rect(Rect(x, r.y, lw, r.h), line_color(metres));
     }
-    for (i64 k = (i64)floorf(w0.y / step); (f32)k * step <= w1.y; k++) {
+    f64 k0_y = floor((f64)w0.y / step), k1_y = floor((f64)w1.y / step);
+    if (!(k1_y - k0_y < 2000.0)) return;  // far-out or broken view: no grid rather than millions of lines
+    for (i64 k = (i64)k0_y; k <= (i64)k1_y; k++) {
         i64 metres = k * (i64)step;
         f32 y = roundf(to_screen(Vec2(0, (f32)metres)).y);
         cv->rect(Rect(r.x, y, r.w, lw), line_color(metres));
@@ -1115,9 +1132,12 @@ void panel_share(Rect* c) {
 
 void panel_drive(Rect* c) {
     const ui::Theme& t = ui::theme();
-    section_title(c, "Drive");
-    ui::button(ui::make_id("test_drive"), next_row(c, 48), "Test drive", ui::ButtonKind::Primary, false, ui::Icon::Play);
-    ui::text(cut_top(c, pt(22)), "Driving arrives in the next update", font::UI, ui::SIZE_SMALL, t.dim);
+    bool ok = g.shape.valid;
+    if (ui::button(ui::make_id("test_drive"), next_row(c, 52), "Drive", ui::ButtonKind::Primary, ok, ui::Icon::Play)) drive_now();
+    const char* car = g.doc.kind == TrackKind::Kart ? "Kart" : g.doc.kind == TrackKind::Rally ? "Rally car" : "Formula car";
+    StrBuf note = ok ? str_format("%s  \xC2\xB7  Enter drives too", car) : str_copy("Draw a track first");
+    ui::text(cut_top(c, pt(22)), note.str(), font::UI, ui::SIZE_SMALL, t.dim);
+    cut_top(c, pt(10));
 }
 
 f32 panel_contents(Rect c) {
@@ -1127,6 +1147,7 @@ f32 panel_contents(Rect c) {
         f32 gap = pt(28);
         f32 w = floorf((c.w - gap) * 0.5f);
         Rect a(c.x, c.y, w, c.h), b(c.x + w + gap, c.y, c.w - w - gap, c.h);
+        panel_drive(&a);
         panel_name(&a);
         panel_edit(&a);
         panel_track(&a);
@@ -1134,9 +1155,9 @@ f32 panel_contents(Rect c) {
         panel_generate(&b);
         panel_file(&b);
         panel_share(&b);
-        panel_drive(&b);
         return Max(a.y, b.y) - start;
     }
+    panel_drive(&c);
     panel_name(&c);
     panel_edit(&c);
     panel_track(&c);
@@ -1144,7 +1165,6 @@ f32 panel_contents(Rect c) {
     panel_info(&c);
     panel_file(&c);
     panel_share(&c);
-    panel_drive(&c);
     return c.y - start;
 }
 
@@ -1387,7 +1407,32 @@ void leave() {
     go_back();
 }
 
+void drive_now() {
+    cancel_drag();
+    if (g.dirty) {
+        track_build(g.doc, &g.shape);
+        g.dirty = false;
+    }
+    if (!g.shape.valid) return;
+    autosave();
+    drive_open(g.doc, 0);
+}
+
 }  // namespace
+
+bool editor_track_drivable() {
+    ensure_ready();
+    if (g.dirty) {
+        track_build(g.doc, &g.shape);
+        g.dirty = false;
+    }
+    return g.shape.valid;
+}
+
+void editor_drive() {
+    ensure_ready();
+    drive_now();
+}
 
 // Called when the game closes, so edits made in the last moments before closing are not lost.
 void editor_shutdown() { autosave(); }
