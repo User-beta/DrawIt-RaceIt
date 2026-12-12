@@ -1,8 +1,7 @@
 name: Build
 
+# Off (user, 2026-12-12): no automatic test runs. It only runs when started by hand from the Actions tab.
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
 permissions:
