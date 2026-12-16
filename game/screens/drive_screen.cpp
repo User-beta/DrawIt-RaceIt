@@ -16,6 +16,8 @@
 #include "../race/drive_session.h"
 #include "../settings.h"
 #include "../track/track_mesh.h"
+#include "../track/scenery_view.h"
+#include "../track/terrain_view.h"
 #include "../track_library.h"
 #include "../vehicle/autopilot.h"
 #include "../vehicle/car_mesh.h"
@@ -93,6 +95,8 @@ struct Drive {
     render3d::Mesh track_mesh;
     render3d::Mesh body[3], wheel[3];
     bool car_meshes = false;
+    Scenery scenery;        // buildings, stands, ways, trees (the view points into it)
+    f32 env_time = 0;       // seconds, for moving water
 
     // Time and input
     f32 acc = 0;
@@ -120,6 +124,11 @@ struct Drive {
     // Command-line overrides (render tests)
     i32 arg_camera = -1;
     i32 arg_handling = -1;
+    // --view level:<k> | struct:<k> | s:<metres>: a fixed camera looking at a crossing of the track with
+    // itself, a structure (track_structures.h) or a point of the lap, from --view-yaw / --view-pitch
+    // (degrees) and --view-dist (metres); render-test screenshots of the maps.
+    i32 view_kind = 0;  // 0 none, 1 level crossing, 2 structure, 3 lap distance
+    f32 view_value = 0, view_yaw = 30, view_pitch = 25, view_dist = 60;
 };
 
 Drive g;
@@ -215,6 +224,9 @@ void build_tv_cameras() {
         }
         TvCam c;
         c.pos = p + right * (side * off) + Vec3(0, 4.5f, 0) + fwd * 10.0f;
+        // Never inside a bank beside the road.
+        GroundHit gh;
+        if (track_world_sample(w, c.pos, &gh) && gh.height + 3.0f > c.pos.y) c.pos.y = gh.height + 3.0f;
         g.tv.push(c);
     }
     g.tv_index = -1;
@@ -395,6 +407,16 @@ void ensure_meshes() {
         MeshData md;
         track_mesh_build(g.track.world, &md);
         g.track_mesh = render3d::mesh_create(md);
+        // The terrain, built around the start grid first.
+        Vec3 start;
+        f32 heading = 0;
+        track_grid_slot(g.track.world, 0, &start, &heading);
+        terrain_view_set(&g.track.world, start + Vec3(0, 4, 0), render3d::quality());
+        f64 t0 = plat::now_seconds();
+        scenery_build(g.track.world, g.track.detail.valid ? &g.track.detail : nullptr, &g.scenery);
+        LOG_INFO("Scenery placed in %.0f ms (%u buildings dropped at the corridor)", (plat::now_seconds() - t0) * 1000.0,
+                 g.scenery.dropped_buildings);
+        scenery_view_set(&g.scenery, start + Vec3(0, 4, 0), (SceneryDensity)Clamp(settings().scenery, 0, 2));
         g.meshes_dirty = false;
     }
 }
@@ -444,6 +466,40 @@ Vec3 flat_dir(Vec3 v, Vec3 fallback) {
     Vec3 f(v.x, 0, v.z);
     f32 l = length(f);
     return l > 1e-4f ? f / l : fallback;
+}
+
+// The fixed --view camera (render tests).
+void view_camera(render3d::Camera* cam) {
+    const TrackWorld& w = g.track.world;
+    Vec3 target, fwd, right;
+    track_frame(w, 0.0f, &target, &fwd, &right);
+    u32 k = (u32)Max(0.0f, g.view_value);
+    if (g.view_kind == 1 && k < w.levels.count) {
+        const TrackLevelCrossing& lc = w.levels[k];
+        target = track_to_world(lc.pos);
+        target.y = (lc.h_over + lc.h_under) * 0.5f;
+        track_frame(w, lc.s_under, nullptr, &fwd, &right);
+    } else if (g.view_kind == 2 && k < w.structures.count) {
+        // Yaw 0 looks along the structure's own line.
+        const TrackStructure& st = w.structures[k];
+        target = track_to_world(st.pos);
+        target.y = st.track_h + 2.0f;
+        u32 best = 0;
+        for (u32 i = 1; i < st.count; i++)
+            if (distance(w.struct_pts[st.first + i].p, st.pos) < distance(w.struct_pts[st.first + best].p, st.pos)) best = i;
+        u32 a = best > 0 ? best - 1 : best, b = best + 1 < st.count ? best + 1 : best;
+        fwd = normalize(track_dir_to_world(w.struct_pts[st.first + b].p - w.struct_pts[st.first + a].p));
+        right = cross(fwd, Vec3(0, 1, 0));
+    } else if (g.view_kind == 3) {
+        track_frame(w, g.view_value, &target, &fwd, &right);
+    }
+    // Yaw 0 looks along the track's direction there (structures: along their line); positive turns the
+    // camera to the right of it.
+    f32 yaw = g.view_yaw * DEG_TO_RAD, pitch = g.view_pitch * DEG_TO_RAD;
+    Vec3 look = (fwd * cosf(yaw) + right * sinf(yaw)) * cosf(pitch) - Vec3(0, sinf(pitch), 0);
+    cam->position = target - look * g.view_dist;
+    cam->forward = look;
+    cam->fov_y = 55.0f * DEG_TO_RAD;
 }
 
 render3d::Camera make_camera(const Pose& p, f32 dt) {
@@ -914,8 +970,25 @@ ScreenId g_from = ScreenId::Home;
 
 // ---------------------------------------------------------------------------------------------
 
+namespace {
+
+bool open_track(const TrackDoc& doc, u32 hash);
+
+}  // namespace
+
 bool drive_open(const TrackDoc& doc, u32 hash) {
+    // A drawn or generated track: generated land (no detail file).
+    g.track.detail = CircuitDetail();
+    g.track.layout_cum.clear();
+    return open_track(doc, hash);
+}
+
+namespace {
+
+bool open_track(const TrackDoc& doc, u32 hash) {
     engine_sound_stop();
+    terrain_view_clear();  // it points into the world that is rebuilt now
+    scenery_view_clear();
     if (!drive_track_build(doc, &g.track)) {
         ui::toast("This track cannot be driven yet: it needs a valid shape.");
         g.active = false;
@@ -934,6 +1007,8 @@ bool drive_open(const TrackDoc& doc, u32 hash) {
     go_to(ScreenId::Drive);
     return true;
 }
+
+}  // namespace
 
 bool drive_circuit_doc(const TrackInfo& t, TrackDoc* out, u32* hash) {
     // A real circuit becomes a document: its centre line, thinned to the control-point limit, with
@@ -970,7 +1045,10 @@ bool drive_open_circuit(const TrackInfo& t) {
     TrackDoc doc;
     u32 hash = 0;
     if (!drive_circuit_doc(t, &doc, &hash)) return false;
-    return drive_open(doc, hash);
+    // Real elevation and land use from the circuit's detail file (generated land if it is missing).
+    track_detail_load(t, &g.track.detail);
+    g.track.layout_cum.copy_from(t.cum);
+    return open_track(doc, hash);
 }
 
 void drive_apply_args(const AppArgs& args) {
@@ -980,10 +1058,23 @@ void drive_apply_args(const AppArgs& args) {
     }
     if (args.has("--handling")) g.arg_handling = str_eq_nocase(args.value("--handling"), "beta") ? 1 : 0;
     if (args.has("--autopilot")) g.demo = true;
+    if (args.has("--view")) {
+        Str v = args.value("--view");
+        StrBuf num;
+        if (str_starts_with(v, "level:")) g.view_kind = 1, num = str_copy(Str(v.ptr + 6, v.len - 6));
+        else if (str_starts_with(v, "struct:")) g.view_kind = 2, num = str_copy(Str(v.ptr + 7, v.len - 7));
+        else if (str_starts_with(v, "s:")) g.view_kind = 3, num = str_copy(Str(v.ptr + 2, v.len - 2));
+        g.view_value = (f32)atof(num.c_str());
+        if (args.has("--view-yaw")) g.view_yaw = (f32)atof(StrBuf(args.value("--view-yaw")).c_str());
+        if (args.has("--view-pitch")) g.view_pitch = (f32)atof(StrBuf(args.value("--view-pitch")).c_str());
+        if (args.has("--view-dist")) g.view_dist = (f32)atof(StrBuf(args.value("--view-dist")).c_str());
+    }
 }
 
 void drive_shutdown() {
     engine_sound_stop();
+    terrain_view_clear();
+    scenery_view_clear();
     if (render3d::valid(g.track_mesh)) render3d::mesh_destroy(g.track_mesh);
     g.track_mesh = render3d::Mesh();
     if (g.car_meshes) {
@@ -1042,10 +1133,20 @@ void screen_drive(Rect area) {
 
     // ---- 3D
     render3d::Camera cam = make_camera(pose, dt);
+    if (g.view_kind) view_camera(&cam);
     render3d::Environment env;
-    env.ground_height = -0.05f;
+    env.ground_plane = false;           // the terrain and its far ring reach the horizon
+    env.fog_density = 0.00018f;         // haze: far hills and mountains fade into the sky ...
+    env.fog_height_falloff = 1.0f / 450.0f;  // ... thicker in the valleys, thinner up high
+    // Far woods: the terrain's canopy takes over where the instanced trees end.
+    scenery_view_canopy((SceneryDensity)Clamp(settings().scenery, 0, 2), &env.canopy_near, &env.canopy_far);
+    env.canopy_height = 19.0f;
+    g.env_time += dt;
+    env.time = fmodf(g.env_time, 3600.0f);
     render3d::begin_frame(cam, env, area);
     render3d::draw_mesh(g.track_mesh, Mat4::identity());
+    terrain_view_draw(cam.position, q);
+    scenery_view_draw(cam.position, (SceneryDensity)Clamp(settings().scenery, 0, 2));
     draw_car(pose, g.s.car);
     draw_ghost(alpha);
     render3d::end_frame();

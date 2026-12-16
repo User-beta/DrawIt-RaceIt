@@ -941,6 +941,8 @@ constexpr f32 SD_SLIP_ALLOW = 3.0f;
 constexpr f32 SD_SCRUB = 0.3f;            // forward speed lost per s per m/s of sideways speed ...
 constexpr f32 SD_SCRUB_MAX = 7.0f;        // ... at most this
 constexpr f32 SD_SLIDE_MAX = 1.7f;        // s of post-impact looseness
+constexpr f32 SD_OFFROAD_MAX = 60.0f / 3.6f;  // ours (user, 2026-12-12): off the road (grass, gravel) at most 60 km/h ...
+constexpr f32 SD_OFFROAD_DECEL = 18.0f;       // ... faster than that brakes the car this hard (m/s^2), on top of the surface drag
 constexpr f32 SD_SLIP_TAN_MAX = 0.577f;   // ours (user: never spin out): the slide angle never passes 30 deg ...
 constexpr f32 SD_SLIP_TAN_ALLOW = 0.5f;   // ... (+ this m/s, so slow cars can still be nudged)
 // Walls (9.1).
@@ -1223,6 +1225,7 @@ void standard_step(CarState* s, CarClass c, const CarParams& p, const Geo& geo, 
         if (thr <= 0 && brk <= 0 && !hb) resist += Min(SD_COAST_GAIN * fabsf(u), SD_COAST * engine_brake);
         resist += SD_AERO * u * u;
         if (u != 0) resist += sf.drag0 + 3.0f * sf.drag_v * fabsf(u) + sf.quad * u * u;
+        if (sf.offroad && fabsf(u) > SD_OFFROAD_MAX) resist += SD_OFFROAD_DECEL;  // the off-road penalty
     }
     f32 u1 = u + push * dt;
     const f32 dv = resist * dt;

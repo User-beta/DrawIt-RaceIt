@@ -765,7 +765,8 @@ void draw_road(f32* road_px_out) {
         cv->line(sp + sd * a * 0.5f, sp - sd * a * 0.5f - sn * a, Max(1.0f, pt(1.8f)), c);
     }
 
-    // Bridges where the line crosses itself: a deck with rails over the crossing.
+    // Bridges where the line crosses itself: a deck with rails over the crossing, on the later leg (the
+    // one that goes over in 3D; track_world.cpp).
     for (const Crossing& c : s.crossings) {
         u32 i = c.seg_b, j = (i + 1 < n) ? i + 1 : 0;
         Vec2 sd = normalize(scr[j] - scr[i]);
@@ -773,6 +774,8 @@ void draw_road(f32* road_px_out) {
         Vec2 sp = to_screen(c.pos);
         f32 half_len = road * 0.9f + pt(5);
         f32 half_w = road * 0.5f + pt(3);
+        // The upper road (the later one in the lap, as in 3D) casts a dark outline over the lower one.
+        cv->rotated_rect(sp, sd, Vec2(half_len + pt(1.5f), half_w + pt(2.5f)), pt(3), color_alpha(rgba8(10, 12, 18), 0.55f));
         cv->rotated_rect(sp, sd, Vec2(half_len, half_w), pt(2), color_mix_white(asphalt, 0.12f));
         Vec2 side = perp(sd) * half_w;
         Color rail = color_alpha(t.ink, 0.85f);
@@ -1015,6 +1018,15 @@ void panel_track(Rect* c) {
     snprintf(buf, sizeof(buf), "%d %%", (int)roundf(g.doc.smoothing * 100.0f));
     if (doc_slider("smoothing", next_row(c, 64), "Smoothing", &g.doc.smoothing, 0.0f, 1.0f, 0.01f, buf)) {
         track_normalize(&g.doc);
+        mark_changed(true);
+    }
+    // The land the track is driven on: generated rolling hills (the road follows them, crossings
+    // become bridges) or a flat plane.
+    const Str lands[] = {"Hills", "Flat"};
+    i32 land = g.doc.terrain ? 1 : 0;
+    if (ui::chips(ui::make_id("land"), next_row(c, 46), lands, 2, &land) && land != (i32)g.doc.terrain) {
+        push_history();
+        g.doc.terrain = (u8)land;
         mark_changed(true);
     }
 }
@@ -1457,6 +1469,16 @@ void editor_open_generated(Str style, u32 seed) {
             return;
         }
     }
+}
+
+// Render tests: a saved track (e.g. tests/tracks/figure8.json) in the editor.
+void editor_open_doc(const TrackDoc& doc) {
+    ensure_ready();
+    push_history();
+    track_doc_copy(doc, &g.doc);
+    track_doc_sanitize(&g.doc);
+    normalize_if_needed();
+    after_replace();
 }
 
 void screen_editor(Rect area) {

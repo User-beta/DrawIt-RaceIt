@@ -20,6 +20,7 @@ cbuffer Frame : register(b0) {
     float4 cascade_far;
     float4 cascade_texel;
     float4 shadow_params;
+    float4 canopy;          // x where the woods' canopy starts to rise, y where it is full, z height (m)
 };
 
 struct PSIn {

@@ -35,6 +35,8 @@ void scene3d_apply_args(const AppArgs& args);
 // Opens the editor with a generated layout (style: gp, flowing, technical, street, oval, kart, rally;
 // empty = keep the current document). Used by --screen editor --generator <style> --seed <n>.
 void editor_open_generated(Str style, u32 seed);
+struct TrackDoc;
+void editor_open_doc(const TrackDoc& doc);  // render tests (--screen editor --track-file <file>)
 void editor_shutdown();  // saves the editor's autosave
 // The editor's current track can be driven (it builds into a valid shape).
 bool editor_track_drivable();

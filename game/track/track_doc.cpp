@@ -592,12 +592,14 @@ void track_doc_copy(const TrackDoc& src, TrackDoc* dst) {
     dst->smoothing = src.smoothing;
     dst->generator = src.generator;
     dst->seed = src.seed;
+    dst->terrain = src.terrain;
 }
 
 bool track_doc_equal(const TrackDoc& a, const TrackDoc& b) {
     if (!str_eq(a.name.str(), b.name.str()) || a.kind != b.kind) return false;
     if (a.length_m != b.length_m || a.width_m != b.width_m || a.smoothing != b.smoothing) return false;
     if (a.generator != b.generator || a.seed != b.seed || a.ctrl.count != b.ctrl.count) return false;
+    if (a.terrain != b.terrain) return false;
     for (u32 i = 0; i < a.ctrl.count; i++) {
         if (!(a.ctrl[i] == b.ctrl[i])) return false;
     }
@@ -613,6 +615,7 @@ void track_doc_sanitize(TrackDoc* doc) {
     doc->length_m = Clamp(doc->length_m, lim.min_length, lim.max_length);
     doc->width_m = Clamp(doc->width_m, lim.min_width, lim.max_width);
     doc->smoothing = Clamp(doc->smoothing, 0.0f, 1.0f);
+    if (doc->terrain > 1) doc->terrain = 0;
 
     // Cut the name on a character boundary (never inside a multi-byte sequence).
     if (doc->name.len() > TRACK_NAME_MAX) {
@@ -848,6 +851,7 @@ void track_to_json(const TrackDoc& doc, StrBuf* out) {
     w.field("smoothing", doc.smoothing);
     w.field("generator", (i32)doc.generator);
     w.field("seed", (f64)doc.seed);
+    w.field("terrain", doc.terrain == 1 ? "flat" : "hills");
     // Points go one [x, y] pair per line instead of one number per line.
     w.key("points");
     w.begin_array();
@@ -890,6 +894,10 @@ bool track_from_json(Str text, TrackDoc* doc) {
     }
     doc->generator = (u8)generator;
     doc->seed = seed;
+    // Optional (older files have none): "hills" (default) or "flat".
+    const json::Value* terrain = json::find(root, "terrain");
+    if (terrain && terrain->type != json::Type::String) return false;
+    doc->terrain = terrain && str_eq(terrain->string, "flat") ? 1 : 0;
 
     const json::Value* points = json::find(root, "points");
     if (!points || !points->is_array() || points->count > 100000) return false;
@@ -935,6 +943,8 @@ void track_to_share_code(const TrackDoc& doc, StrBuf* out) {
         px = qx;
         py = qy;
     }
+    // Optional trailing byte (only when not the default), so codes of hilly tracks stay as before.
+    if (d.terrain != 0) w.u8_(d.terrain);
     share_encode(SHARE_PREFIX, raw.data, raw.count, out);
 }
 
@@ -972,7 +982,11 @@ bool track_from_share_code(Str code, TrackDoc* doc) {
         }
         pts.push(Vec2((f32)((f64)qx / 10.0), (f32)((f64)qy / 10.0)));
     }
-    if (!r.at_end()) return false;
+    u8 terrain = 0;
+    if (!r.at_end()) {
+        terrain = r.u8_();
+        if (!r.ok || terrain != 1 || !r.at_end()) return false;
+    }
 
     doc->name = static_cast<StrBuf&&>(name);
     doc->kind = (TrackKind)kind;
@@ -981,6 +995,7 @@ bool track_from_share_code(Str code, TrackDoc* doc) {
     doc->smoothing = (f32)smooth100 * 0.01f;  // the same value the slider and generators store
     doc->generator = generator;
     doc->seed = seed;
+    doc->terrain = terrain;
     doc->ctrl = static_cast<Array<Vec2>&&>(pts);
     return true;
 }

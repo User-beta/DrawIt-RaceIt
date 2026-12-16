@@ -2,6 +2,8 @@
 // See track_world.h for the coordinate conventions and the layout rules.
 #include "track_world.h"
 
+#include "track_structures.h"
+
 #include <float.h>
 
 namespace {
@@ -30,6 +32,16 @@ constexpr f32 VGRID_CELL_M = 10.0f;
 constexpr f32 WGRID_CELL_M = 8.0f;
 constexpr i32 LOCATE_WINDOW = 16;         // segments searched either side of the hint
 constexpr u32 FOLD_WINDOW = 8;           // points either side that shape the local radius
+// Elevation
+constexpr f32 SMOOTH_REAL_M = 14.0f;      // running-mean half window, twice (a vertical curve)
+constexpr f32 SMOOTH_GEN_M = 70.0f;
+constexpr f32 GRADE_REAL = 0.20f;         // gradient cap (the detail data stays below 18 %)
+constexpr f32 GRADE_GEN = 0.12f;
+constexpr f32 RAMP_GRADE = 0.065f;        // real circuits: crossing ramps add at most this gradient
+constexpr f32 LEVEL_IGNORE_M = 2.5f;      // legs of a crossing this far apart in height ignore each other
+constexpr f32 LAYER_STEP_M = 1.5f;        // a surface up to this far above p.y is "this" layer
+constexpr f32 LAYER_SAME_M = 3.0f;  // surfaces closer than this in height are one layer
+constexpr u32 MAX_HITS = 4;               // road legs considered per ground query
 constexpr f32 BIG = 1e30f;
 
 // ---------------------------------------------------------------------------------------------
@@ -269,8 +281,10 @@ f32 base_runoff(TrackKind kind) {
 // centre-line point than to any other centre-line vertex (the half-way line to another part of the
 // road, or the radius on the inside of a corner). For a vertex q the ray p + u t is closer to q than
 // to p once t > |q - p|^2 / (2 u.(q - p)).
-void compute_limits(TrackWorld* w, f32 cap) {
+void compute_limits(TrackWorld* w, f32 cap, Array<u32>* limit_by) {
     const TrackGrid& g = w->vgrid;
+    limit_by[0].resize(w->pts.count);
+    limit_by[1].resize(w->pts.count);
     f32 radius = 2.0f * cap;  // vertices farther than this cannot limit below cap
     u32 n = w->pts.count;
     for (u32 i = 0; i < w->pts.count; i++) {
@@ -278,6 +292,8 @@ void compute_limits(TrackWorld* w, f32 cap) {
         Vec2 r = right_of(w->dir[i]);
         f32 lim[2] = {cap, cap};
         f32 fold[2] = {cap, cap};
+        u32 by[2] = {~0u, ~0u};
+        u16 zi = w->level_zone[i];
         i32 x0 = Max(0, grid_cx(g, p.x - radius)), x1 = Min(g.w - 1, grid_cx(g, p.x + radius));
         i32 y0 = Max(0, grid_cy(g, p.y - radius)), y1 = Min(g.h - 1, grid_cy(g, p.y + radius));
         for (i32 y = y0; y <= y1; y++)
@@ -286,12 +302,17 @@ void compute_limits(TrackWorld* w, f32 cap) {
                 for (u32 k = g.start[c]; k < g.start[c + 1]; k++) {
                     u32 j = g.items[k];
                     if (j == i) continue;
+                    // The other road of a crossing passes over or under: it does not limit this one.
+                    if (zi && w->level_zone[j] == zi && w->level_leg[j] != w->level_leg[i] &&
+                        fabsf(w->height[j] - w->height[i]) > LEVEL_IGNORE_M)
+                        continue;
                     Vec2 v = w->pts[j] - p;
                     f32 d2 = dot(v, v);
                     if (d2 > radius * radius) continue;
                     f32 kr = dot(v, r);
                     f32 t = kr > 1e-6f ? d2 / (2.0f * kr) : (kr < -1e-6f ? d2 / (-2.0f * kr) : BIG);
                     int sd = kr > 0.0f ? 1 : 0;
+                    if (t < lim[sd]) by[sd] = j;
                     lim[sd] = Min(lim[sd], t);
                     // Nearby points of the same stretch give the fold limit (the local radius).
                     u32 gap = j > i ? j - i : i - j;
@@ -302,18 +323,265 @@ void compute_limits(TrackWorld* w, f32 cap) {
         for (int sd = 0; sd < 2; sd++) {
             w->side[sd][i].limit = lim[sd];
             w->side[sd][i].fold = fold[sd];
+            limit_by[sd][i] = by[sd];
         }
     }
 }
 
 bool finite2(Vec2 p) { return isfinite(p.x) && isfinite(p.y); }
 
+// ---------------------------------------------------------------------------------------------
+// Elevation
+
+// Distance along a loop (wraps) or an open line between internal distances a and b.
+f32 along_dist(const TrackWorld& w, f32 a, f32 b) {
+    f32 d = fabsf(a - b);
+    if (w.closed) d = Min(d, w.length - d);
+    return d;
+}
+
+// Height at internal distance x (cum units), linear between points.
+f32 height_at_x(const TrackWorld& w, const Array<f32>& h, f32 x) {
+    u32 n = w.pts.count;
+    if (!n) return 0;
+    if (w.closed) {
+        x = fmodf(x, w.length);
+        if (x < 0.0f) x += w.length;
+    } else {
+        if (x <= w.cum[0]) return h[0];
+        if (x >= w.cum[n - 1]) return h[n - 1];
+    }
+    u32 segs = w.segment_count();
+    u32 lo = 0, hi = segs - 1;
+    while (lo < hi) {
+        u32 mid = (lo + hi + 1) / 2;
+        if (w.cum[mid] <= x) lo = mid;
+        else hi = mid - 1;
+    }
+    f32 len = w.cum[lo + 1] - w.cum[lo];
+    f32 t = len > 0.0f ? Clamp((x - w.cum[lo]) / len, 0.0f, 1.0f) : 0.0f;
+    return lerpf(h[lo], h[next_pt(w, lo)], t);
+}
+
+// Running mean over +-half metres (points are evenly spaced), wrapping on loops.
+void running_mean(const TrackWorld& w, Array<f32>* h, f32 half) {
+    u32 n = h->count;
+    if (n < 3) return;
+    f32 step = w.cum[1] - w.cum[0];
+    i32 k = (i32)(half / Max(step, 0.1f));
+    if (k < 1) return;
+    if (w.closed) k = Min(k, (i32)n / 2 - 1);
+    if (k < 1) return;
+    Array<f64> pre;
+    pre.resize(n + 1);
+    pre[0] = 0;
+    for (u32 i = 0; i < n; i++) pre[i + 1] = pre[i] + (f64)(*h)[i];
+    Array<f32> out;
+    out.resize(n);
+    for (i32 i = 0; i < (i32)n; i++) {
+        f64 sum;
+        i32 cnt;
+        if (w.closed) {
+            i32 a = i - k, b = i + k;  // inclusive, may wrap
+            sum = 0;
+            if (a < 0) {
+                sum += pre[n] - pre[(u32)(a + (i32)n)];
+                a = 0;
+            }
+            if (b >= (i32)n) {
+                sum += pre[(u32)(b - (i32)n + 1)];
+                b = (i32)n - 1;
+            }
+            sum += pre[(u32)b + 1] - pre[(u32)a];
+            cnt = 2 * k + 1;
+        } else {
+            i32 a = Max(0, i - k), b = Min((i32)n - 1, i + k);
+            sum = pre[(u32)b + 1] - pre[(u32)a];
+            cnt = b - a + 1;
+        }
+        out[(u32)i] = (f32)(sum / (f64)cnt);
+    }
+    for (u32 i = 0; i < n; i++) (*h)[i] = out[i];
+}
+
+// No step between neighbours steeper than their limit (relaxation: both ends give way equally).
+// seg_grade: per segment limit (null = grade everywhere).
+void cap_grade(const TrackWorld& w, Array<f32>* hp, f32 grade, const Array<f32>* seg_grade = nullptr) {
+    Array<f32>& h = *hp;
+    u32 segs = w.segment_count();
+    for (int pass = 0; pass < 400; pass++) {
+        bool changed = false;
+        for (u32 k = 0; k < segs; k++) {
+            u32 j = next_pt(w, k);
+            f32 lim = (seg_grade ? (*seg_grade)[k] : grade) * (w.cum[k + 1] - w.cum[k]);
+            f32 d = h[j] - h[k];
+            if (fabsf(d) <= lim + 1e-4f) continue;
+            f32 c = (fabsf(d) - lim) * 0.5f * (d > 0.0f ? 1.0f : -1.0f);
+            h[k] += c;
+            h[j] -= c;
+            changed = true;
+        }
+        if (!changed) break;
+    }
+}
+
+// Adds amp around internal distance x: flat for +-plateau, then a cosine ramp of length ramp.
+void add_bump(const TrackWorld& w, Array<f32>* h, f32 x, f32 amp, f32 plateau, f32 ramp) {
+    for (u32 i = 0; i < w.pts.count; i++) {
+        f32 d = along_dist(w, w.cum[i], x);
+        if (d >= plateau + ramp) continue;
+        f32 f = d <= plateau ? 1.0f : 0.5f + 0.5f * cosf(PI * (d - plateau) / ramp);
+        (*h)[i] += amp * f;
+    }
+}
+
+// Lap distance on the layout's line (detail file) for lap distance s of the built line.
+f32 layout_s(const TrackWorld& w, const TrackLand& land, f32 s) {
+    f32 L = land.layout_cum[land.layout_count];
+    return w.length > 0.0f ? s / w.length * L : s;
+}
+
+bool in_detail_span(const CircuitDetail& d, f32 ls, f32 L, Str type) {
+    u16 t = circuit_detail_find_type(d, type);
+    if (!t) return false;
+    for (const DetailSpan& sp : d.track_bridges) {
+        if (sp.type != t) continue;
+        for (int k = -1; k <= 1; k++) {
+            f32 x = ls + (f32)k * L;
+            if (x >= sp.s0 - 5.0f && x <= sp.s1 + 5.0f) return true;
+        }
+    }
+    return false;
+}
+
+void compute_heights(TrackWorld* wp, const TrackDoc& doc, const TrackShape& shape, const TrackLand* land) {
+    TrackWorld& w = *wp;
+    u32 n = w.pts.count;
+    w.height.resize(n);
+    w.level_zone.resize(n);
+    w.level_leg.resize(n);
+    for (u32 i = 0; i < n; i++) {
+        w.height[i] = 0.0f;
+        w.level_zone[i] = 0;
+        w.level_leg[i] = 0;
+    }
+    w.levels.clear();
+    const CircuitDetail* d = land ? land->detail : nullptr;
+    bool real = w.terrain.mode == TerrainMode::Real;
+    bool from_file = real && d && land->layout_cum && land->layout_count >= 3 && d->track_h.count == land->layout_count;
+    if (from_file) {
+        // The detail file's heights at the matching distance along the layout's line.
+        u32 m = land->layout_count;
+        f32 L = land->layout_cum[m];
+        for (u32 i = 0; i < n; i++) {
+            f32 s = Clamp(w.cum[i] - w.s0, 0.0f, w.length);
+            f32 ls = layout_s(w, *land, s);
+            u32 lo = 0, hi = m - 1;
+            while (lo < hi) {
+                u32 mid = (lo + hi + 1) / 2;
+                if (land->layout_cum[mid] <= ls) lo = mid;
+                else hi = mid - 1;
+            }
+            f32 seg = land->layout_cum[lo + 1] - land->layout_cum[lo];
+            f32 t = seg > 0.0f ? Clamp((ls - land->layout_cum[lo]) / seg, 0.0f, 1.0f) : 0.0f;
+            w.height[i] = lerpf(d->track_h[lo], d->track_h[(lo + 1) % m], t);
+            (void)L;
+        }
+        running_mean(w, &w.height, SMOOTH_REAL_M);
+        running_mean(w, &w.height, SMOOTH_REAL_M);
+    } else if (w.terrain.mode != TerrainMode::Flat) {
+        // Follow the land, smoothed into long gentle grades.
+        for (u32 i = 0; i < n; i++) w.height[i] = terrain_base_height(w.terrain, w.pts[i]);
+        f32 half = real ? SMOOTH_REAL_M * 2.0f : SMOOTH_GEN_M;
+        running_mean(w, &w.height, half);
+        running_mean(w, &w.height, half);
+    }
+    f32 grade = real ? GRADE_REAL : GRADE_GEN;
+    cap_grade(w, &w.height, grade);
+
+    // Crossings: one road over the other (user rule, 2026-12-12: nothing crosses flat). The upper leg
+    // rises and the lower one dips by half the missing clearance each, with cosine ramps long enough
+    // that the whole ramp zone stays within its gradient limit (drawn and generated tracks:
+    // TRACK_RAMP_GRADE; real circuits keep their own grades plus RAMP_GRADE).
+    u32 sn = shape.pts.count;
+    u32 nseg = shape.closed ? sn : sn - 1;
+    f32 plateau = w.half_width + 14.0f;
+    f32 zone_grade = real ? grade + RAMP_GRADE : TRACK_RAMP_GRADE;
+    // A bump of amplitude a over a cosine ramp of length r is at most a * pi / (2 r) steep; the ramps
+    // use 60 % of the zone's limit, the rest is left for the land's own slope.
+    f32 ramp_per_m = PI * 0.5f / (0.6f * Min(zone_grade, 0.12f));
+    f32 max_ramp = Max(30.0f, (TRACK_BRIDGE_CLEARANCE * 0.5f + 0.5f) * ramp_per_m);
+    for (const Crossing& c : shape.crossings) {
+        if (c.seg_a >= nseg || c.seg_b >= nseg) continue;
+        f32 sa = shape.cum[c.seg_a] + c.t_a * (shape.cum[c.seg_a + 1] - shape.cum[c.seg_a]);
+        f32 sb = shape.cum[c.seg_b] + c.t_b * (shape.cum[c.seg_b + 1] - shape.cum[c.seg_b]);
+        bool a_over = false;
+        if (from_file) {
+            f32 L = land->layout_cum[land->layout_count];
+            f32 la = layout_s(w, *land, sa), lb = layout_s(w, *land, sb);
+            a_over = (in_detail_span(*d, la, L, "bridge") && !in_detail_span(*d, lb, L, "bridge")) ||
+                     (in_detail_span(*d, lb, L, "tunnel") && !in_detail_span(*d, la, L, "tunnel"));
+        }
+        TrackLevelCrossing& lc = w.levels.push();
+        lc.pos = c.pos;
+        lc.s_over = a_over ? sa : sb;
+        lc.s_under = a_over ? sb : sa;
+        lc.reach = plateau + max_ramp;
+    }
+    // Ramp zones first: their segments get the stricter limit.
+    for (u32 k = 0; k < w.levels.count; k++) {
+        const TrackLevelCrossing& lc = w.levels[k];
+        for (u32 i = 0; i < n; i++) {
+            f32 x = w.cum[i];
+            if (along_dist(w, x, lc.s_over + w.s0) < lc.reach) {
+                w.level_zone[i] = (u16)(k + 1);
+                w.level_leg[i] = 1;
+            } else if (along_dist(w, x, lc.s_under + w.s0) < lc.reach) {
+                w.level_zone[i] = (u16)(k + 1);
+                w.level_leg[i] = 2;
+            }
+        }
+    }
+    Array<f32> seg_grade;
+    if (w.levels.count) {
+        u32 segs = w.segment_count();
+        seg_grade.resize(segs);
+        for (u32 k = 0; k < segs; k++) {
+            bool zone = w.level_zone[k] || w.level_zone[next_pt(w, k)];
+            seg_grade[k] = zone ? zone_grade : grade;
+        }
+        if (!real) cap_grade(w, &w.height, grade, &seg_grade);
+    }
+    for (int round = 0; round < 12; round++) {
+        bool changed = false;
+        for (TrackLevelCrossing& lc : w.levels) {
+            f32 xo = lc.s_over + w.s0, xu = lc.s_under + w.s0;
+            f32 gap = height_at_x(w, w.height, xo) - height_at_x(w, w.height, xu);
+            f32 need = TRACK_BRIDGE_CLEARANCE + 0.05f - gap;
+            if (need <= 0.0f) continue;
+            f32 amp = need * 0.5f + (round >= 4 ? 0.25f : 0.0f);
+            f32 ramp = Min(max_ramp, Max(30.0f, amp * ramp_per_m));
+            add_bump(w, &w.height, xo, amp, plateau, ramp);
+            add_bump(w, &w.height, xu, -amp, plateau, ramp);
+            changed = true;
+        }
+        if (!changed) break;
+        cap_grade(w, &w.height, grade, &seg_grade);
+    }
+    for (u32 k = 0; k < w.levels.count; k++) {
+        TrackLevelCrossing& lc = w.levels[k];
+        lc.h_over = height_at_x(w, w.height, lc.s_over + w.s0);
+        lc.h_under = height_at_x(w, w.height, lc.s_under + w.s0);
+    }
+    (void)doc;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------
 // Build
 
-bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld* out) {
+bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld* out, const TrackLand* land) {
     TrackWorld& w = *out;
     w.pts.clear();
     w.cum.clear();
@@ -322,6 +590,12 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
     w.side[0].clear();
     w.side[1].clear();
     w.walls.clear();
+    w.structures.clear();
+    w.struct_pts.clear();
+    w.height.clear();
+    w.level_zone.clear();
+    w.level_leg.clear();
+    w.levels.clear();
     w.length = 0;
 
     u32 sn = shape.pts.count;
@@ -379,6 +653,21 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
         }
         Vec2 d = normalize(b - a);
         w.dir[i] = length_sq(d) > 0.5f ? d : Vec2(1, 0);
+    }
+
+    // 2b. Land and heights (terrain.h): real circuits from their detail file, drawn tracks on
+    // generated hills or flat; crossings become bridges.
+    {
+        Vec2 bmin = w.pts[0], bmax = w.pts[0];
+        for (Vec2 p : w.pts) {
+            bmin = Vec2(Min(bmin.x, p.x), Min(bmin.y, p.y));
+            bmax = Vec2(Max(bmax.x, p.x), Max(bmax.y, p.y));
+        }
+        TerrainMode mode = land && land->detail ? TerrainMode::Real
+                           : doc.terrain == (u8)TerrainStyle::Flat ? TerrainMode::Flat
+                                                                    : TerrainMode::Hills;
+        terrain_setup_base(&w.terrain, mode, doc.seed, bmin, bmax, land);
+        compute_heights(&w, doc, shape, land);
     }
 
     // 3. Wanted run-off, kerbs and gravel from the corner list.
@@ -439,7 +728,8 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
         for (u32 i = 0; i < n; i++) boxes[i] = {w.pts[i], w.pts[i]};
         grid_fill(&w.vgrid, boxes.data, n);
     }
-    compute_limits(&w, cap);
+    Array<u32> limit_by[2];
+    compute_limits(&w, cap, limit_by);
 
     // 5. Barriers: wanted distance, cut back to the half-way line, dropped where too close.
     // Points without a barrier do not limit their neighbours (BIG) and stay without one.
@@ -474,6 +764,21 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
             w.reach = Max(w.reach, Max(t.outer, t.wall > 0.0f ? t.wall + TRACK_WALL_T : 0.0f));
         }
 
+    // 6b. Run-off edge heights: the road's own height, or half-way to the other road where two strips
+    // meet (hairpins on a slope), smoothed along the line so the strip edge has no steps.
+    for (int sd = 0; sd < 2; sd++) {
+        Array<f32> dh;
+        dh.resize(n);
+        for (u32 i = 0; i < n; i++) {
+            const TrackSide& t = w.side[sd][i];
+            u32 j = limit_by[sd][i];
+            dh[i] = 0.0f;
+            if (j < n && t.outer >= t.limit - 0.3f) dh[i] = (w.height[j] - w.height[i]) * 0.5f;
+        }
+        running_mean(w, &dh, 6.0f);
+        for (u32 i = 0; i < n; i++) w.side[sd][i].edge_h = w.height[i] + dh[i];
+    }
+
     // 7. Barrier segments (track face a-b, back face a2-b2).
     for (int sd = 0; sd < 2; sd++) {
         u32 segs = w.segment_count();
@@ -492,6 +797,8 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
             s.b = side_point(w, j, sd, wb);
             s.a2 = side_point(w, i, sd, wa + TRACK_WALL_T);
             s.b2 = side_point(w, j, sd, wb + TRACK_WALL_T);
+            s.ya = track_side_height(w, i, sd, wa);
+            s.yb = track_side_height(w, j, sd, wb);
             w.walls.push(s);
         }
     }
@@ -508,6 +815,7 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
             s.a2 = s.a + back * TRACK_WALL_T;
             s.b2 = s.b + back * TRACK_WALL_T;
             s.cap_a = s.cap_b = 1;
+            s.ya = s.yb = w.height[i];
             w.walls.push(s);
         }
     }
@@ -539,7 +847,28 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
 
     for (const TrackWallSeg& s : w.walls)
         if (!finite2(s.a) || !finite2(s.b) || !finite2(s.a2) || !finite2(s.b2)) return false;
+    for (f32 h : w.height)
+        if (!isfinite(h)) return false;
+
+    // 9. The terrain's carve around the road and its land use; then the overpasses and underpasses of
+    // the real roads, paths, railways and pit lanes that cross the circuit (they cut their trenches).
+    terrain_build_track(&w, land);
+    track_structures_build(&w, land);
     return true;
+}
+
+f32 track_side_height(const TrackWorld& w, u32 i, int side, f32 d) {
+    f32 h = w.height[i];
+    const TrackSide& t = w.side[side ? 1 : 0][i];
+    f32 a = w.half_width + TRACK_KERB_W;
+    if (d <= a) return h;
+    if (t.outer <= a + 0.05f) return t.edge_h;
+    return lerpf(h, t.edge_h, saturate((d - a) / (t.outer - a)));
+}
+
+f32 track_height_at(const TrackWorld& w, f32 s) {
+    if (!w.pts.count) return 0.0f;
+    return height_at_x(w, w.height, s + w.s0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -562,40 +891,152 @@ bool ground_wall_cb(void* user, Vec3 p, f32 radius, WallHit* out) {
 
 }  // namespace
 
-bool track_world_sample(const TrackWorld& w, Vec3 p, GroundHit* out) {
+namespace {
+
+// Nearest segment of every leg of road within max_d of q (legs: runs of segments more than a few
+// points apart, e.g. both roads at a crossing or both sides of a hairpin). Sorted by nothing; ties
+// keep the lower segment index, so the result is deterministic.
+u32 gather_hits(const TrackWorld& w, Vec2 q, f32 max_d, SegHit* hits) {
+    const TrackGrid& g = w.vgrid;
+    u32 count = 0;
+    u32 n = w.pts.count;
+    u32 segs = w.segment_count();
+    f32 reach = max_d + TRACK_SPACING_M * 2.0f;
+    i32 x0 = Max(0, grid_cx(g, q.x - reach)), x1 = Min(g.w - 1, grid_cx(g, q.x + reach));
+    i32 y0 = Max(0, grid_cy(g, q.y - reach)), y1 = Min(g.h - 1, grid_cy(g, q.y + reach));
+    for (i32 y = y0; y <= y1; y++)
+        for (i32 x = x0; x <= x1; x++) {
+            u32 c = (u32)(y * g.w + x);
+            for (u32 it = g.start[c]; it < g.start[c + 1]; it++) {
+                u32 v = g.items[it];
+                if (length_sq(w.pts[v] - q) > reach * reach) continue;
+                for (int o = -1; o <= 0; o++) {
+                    i32 k = (i32)v + o;
+                    if (w.closed) k = (k + (i32)n) % (i32)n;
+                    else if (k < 0 || k >= (i32)segs) continue;
+                    f32 t, d2;
+                    seg_project(w, (u32)k, q, &t, &d2);
+                    if (d2 > max_d * max_d) continue;
+                    // Same leg as a hit we have?
+                    u32 slot = count;
+                    for (u32 h = 0; h < count; h++) {
+                        u32 gap = hits[h].seg > (u32)k ? hits[h].seg - (u32)k : (u32)k - hits[h].seg;
+                        if (w.closed) gap = Min(gap, n - gap);
+                        if (gap <= 12) {
+                            slot = h;
+                            break;
+                        }
+                    }
+                    if (slot == count) {
+                        if (count < MAX_HITS) {
+                            hits[count++] = SegHit{(u32)k, t, d2};
+                        } else {
+                            u32 worst = 0;
+                            for (u32 h = 1; h < count; h++)
+                                if (hits[h].d2 > hits[worst].d2) worst = h;
+                            if (d2 < hits[worst].d2) hits[worst] = SegHit{(u32)k, t, d2};
+                        }
+                    } else if (d2 < hits[slot].d2 || (d2 == hits[slot].d2 && (u32)k < hits[slot].seg)) {
+                        hits[slot] = SegHit{(u32)k, t, d2};
+                    }
+                }
+            }
+        }
+    return count;
+}
+
+// The road's ground (road, kerb, run-off) of one leg at q. False when q is behind its run-off.
+bool road_ground(const TrackWorld& w, const SegHit& h, Vec2 q, GroundHit* out) {
     *out = GroundHit();
-    out->surface = Surface::Grass;
-    if (!w.pts.count) return false;
-    Vec2 q = world_to_track(p);
-    SegHit h = nearest_segment(w, q, w.reach + 2.0f);
-    if (h.seg == ~0u) return false;
     f32 d = sqrtf(h.d2);
+    u32 a = h.seg, b = next_pt(w, h.seg);
+    f32 len = Max(seg_len(w, a), 1e-4f);
+    f32 hc = lerpf(w.height[a], w.height[b], h.t);
+    f32 slope = (w.height[b] - w.height[a]) / len;
+    Vec3 fwd = track_dir_to_world((w.pts[b] - w.pts[a]) / len);
+    Vec3 up(0, 1, 0);
+    out->height = hc;
+    out->normal = normalize(up - fwd * slope);
     if (d <= w.half_width) {
         out->surface = w.kind == TrackKind::Rally ? Surface::Dirt : Surface::Asphalt;
         return true;
     }
     f32 lat = hit_lateral(w, h, q);
     int sd = lat >= 0.0f ? 1 : 0;
-    u32 a = h.seg, b = next_pt(w, h.seg);
     const TrackSide& ta = w.side[sd][a];
     const TrackSide& tb = w.side[sd][b];
     const TrackSide& tn = h.t < 0.5f ? ta : tb;
     f32 outer = lerpf(ta.outer, tb.outer, h.t);
     f32 e = d - w.half_width;
-    if (d > outer + 0.5f) return d <= w.reach + 2.0f;  // behind the barrier: grass
+    if (d > outer + 0.5f) return false;
+    Vec2 c = lerp(w.pts[a], w.pts[b], h.t);
+    Vec3 away = track_dir_to_world(normalize(q - c));
+    out->surface = Surface::Grass;
     if (tn.kerb && e <= TRACK_KERB_W) {
         out->surface = Surface::Kerb;
-        out->height = kerb_height(e);
+        out->height = hc + kerb_height(e);
         if (e < TRACK_KERB_RAMP) {
             // The ramp rises away from the road.
-            Vec2 c = lerp(w.pts[a], w.pts[b], h.t);
-            Vec2 away = normalize(q - c);
-            f32 slope = TRACK_KERB_H / TRACK_KERB_RAMP;
-            out->normal = normalize(Vec3(0, 1, 0) - track_dir_to_world(away) * slope);
+            f32 ks = TRACK_KERB_H / TRACK_KERB_RAMP;
+            out->normal = normalize(up - fwd * slope - away * ks);
         }
         return true;
     }
+    f32 dd = Min(d, outer);
+    f32 ha = track_side_height(w, a, sd, dd), hb = track_side_height(w, b, sd, dd);
+    out->height = lerpf(ha, hb, h.t);
+    f32 ka = w.half_width + TRACK_KERB_W;
+    if (d > ka && outer > ka + 0.05f && d < outer) {
+        f32 cross_slope = (lerpf(ta.edge_h, tb.edge_h, h.t) - hc) / (outer - ka);
+        out->normal = normalize(up - fwd * slope - away * cross_slope);
+    }
     if (tn.gravel && d >= w.gravel_from) out->surface = Surface::Gravel;
+    return true;
+}
+
+}  // namespace
+
+bool track_world_sample(const TrackWorld& w, Vec3 p, GroundHit* out) {
+    *out = GroundHit();
+    out->surface = Surface::Grass;
+    if (!w.pts.count) return false;
+    Vec2 q = world_to_track(p);
+    SegHit hits[MAX_HITS];
+    u32 nh = gather_hits(w, q, w.reach + 1.0f, hits);
+    // The road surfaces here; pick the layer: the highest at most LAYER_STEP_M above p.y. Within that
+    // layer (surfaces less than LAYER_SAME_M apart: run-offs of two legs side by side) the nearest
+    // leg's ground wins, so a road is never covered by its neighbour's run-off.
+    GroundHit gs[MAX_HITS];
+    f32 ds[MAX_HITS];
+    u32 ng = 0;
+    for (u32 k = 0; k < nh; k++) {
+        if (!road_ground(w, hits[k], q, &gs[ng])) continue;
+        ds[ng++] = hits[k].d2;
+    }
+    i32 top = -1, low = -1;
+    for (u32 k = 0; k < ng; k++) {
+        if (low < 0 || gs[k].height < gs[low].height) low = (i32)k;
+        if (gs[k].height <= p.y + LAYER_STEP_M && (top < 0 || gs[k].height > gs[top].height)) top = (i32)k;
+    }
+    if (top >= 0) {
+        i32 pick = top;
+        for (u32 k = 0; k < ng; k++)
+            if (gs[k].height > gs[top].height - LAYER_SAME_M && gs[k].height <= p.y + LAYER_STEP_M && ds[k] < ds[pick])
+                pick = (i32)k;
+        *out = gs[pick];
+        return true;
+    }
+    bool have_any = low >= 0;
+    // The land around the track.
+    f32 th = terrain_height(w.terrain, q);
+    if (have_any && th > p.y + LAYER_STEP_M) {
+        // Below every surface here (under a bridge deck, outside the road below): the lowest one.
+        *out = gs[low];
+        return true;
+    }
+    out->height = th;
+    out->normal = terrain_normal(w.terrain, q, 1.0f);
+    out->surface = Surface::Grass;
     return true;
 }
 
@@ -616,6 +1057,10 @@ bool track_world_wall(const TrackWorld& w, Vec3 p, f32 radius, WallHit* out) {
                 Vec2 ab = s.b - s.a;
                 f32 l2 = dot(ab, ab);
                 f32 t = l2 > 1e-12f ? Clamp(dot(q - s.a, ab) / l2, 0.0f, 1.0f) : 0.0f;
+                // Only barriers of this layer: their foot near p.y (the other road at a crossing is
+                // TRACK_BRIDGE_CLEARANCE away).
+                f32 foot = lerpf(s.ya, s.yb, t);
+                if (p.y < foot - LAYER_STEP_M - 1.0f || p.y > foot + TRACK_WALL_H + LAYER_STEP_M + 1.0f) continue;
                 Vec2 v = q - (s.a + ab * t);
                 f32 d2 = dot(v, v);
                 if (d2 >= radius * radius) continue;
@@ -724,7 +1169,10 @@ void track_frame(const TrackWorld& w, f32 s, Vec3* pos, Vec3* forward, Vec3* rig
             if (length_sq(d) < 0.5f) d = w.dir[lo];
         }
     }
-    if (pos) *pos = track_to_world(p);
+    if (pos) {
+        *pos = track_to_world(p);
+        if (n >= 2 && isfinite(s)) pos->y = track_height_at(w, w.closed ? fmodf(fmodf(s, w.length) + w.length, w.length) : s);
+    }
     if (forward) *forward = track_dir_to_world(d);
     if (right) *right = track_dir_to_world(right_of(d));
 }

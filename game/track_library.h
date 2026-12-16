@@ -3,6 +3,7 @@
 
 #include "../engine/base/str.h"
 #include "../engine/math/math.h"
+#include "track/circuit_detail.h"
 
 struct TrackInfo {
     StrBuf id, name, country, group;
@@ -31,6 +32,10 @@ i32 track_find(Str id);
 u32 track_group_count();
 const TrackGroup& track_group_get(u32 index);
 Str track_attribution();
+
+// Reads data/tracks/world/detail/<id>.json (terrain, land use, scenery). False if it is missing or
+// broken (the circuit then gets generated land).
+bool track_detail_load(const TrackInfo& t, CircuitDetail* out);
 
 // Position and unit direction at distance s along a closed track (wraps around).
 void track_sample(const TrackInfo& t, f32 s, Vec2* pos, Vec2* dir);

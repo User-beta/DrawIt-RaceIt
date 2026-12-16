@@ -42,6 +42,7 @@ void settings_load() {
     s.master_volume = Clamp(json::get_f32(r, "master_volume", s.master_volume), 0.0f, 1.0f);
     s.ui_sounds = json::get_bool(r, "ui_sounds", s.ui_sounds);
     s.graphics = Clamp(json::get_int(r, "graphics", s.graphics), 0, 2);
+    s.scenery = Clamp(json::get_int(r, "scenery", s.scenery), 0, 2);
     s.check_updates = json::get_bool(r, "check_updates", s.check_updates);
     s.handling = Clamp(json::get_int(r, "handling", s.handling), 0, 1);
     s.assist_auto_gears = json::get_bool(r, "assist_auto_gears", s.assist_auto_gears);
@@ -67,6 +68,7 @@ void settings_save() {
     w.field("master_volume", (f64)roundf(s.master_volume * 100.0f) / 100.0);
     w.field("ui_sounds", s.ui_sounds);
     w.field("graphics", s.graphics);
+    w.field("scenery", s.scenery);
     w.field("check_updates", s.check_updates);
     w.field("handling", s.handling);
     w.field("assist_auto_gears", s.assist_auto_gears);

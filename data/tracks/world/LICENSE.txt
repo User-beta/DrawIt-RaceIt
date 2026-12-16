@@ -9,3 +9,32 @@ Details about the OpenStreetMap licence: https://www.openstreetmap.org/copyright
 
 The circuits are named after the places where they are. DrawIt-RaceIt is not affiliated with or
 endorsed by the circuits, their owners, or any racing series.
+
+
+Circuit detail (detail/*.json)
+
+The files in detail/ were made by tools/circuits/fetch_detail.py and tools/circuits/build_detail.py
+from two open sources:
+
+1. OpenStreetMap: pit lanes, kerbs, run-off areas, barriers, buildings, grandstands, roads,
+   railways, water, trees and land use. Map data (c) OpenStreetMap contributors, made available
+   under the Open Database Licence (ODbL) 1.0, as above.
+
+2. Copernicus DEM (elevation): GLO-30 at 30 m, and GLO-90 at 90 m where GLO-30 has no data
+   (Baku). Read from the public copies on the Registry of Open Data on AWS:
+   https://registry.opendata.aws/copernicus-dem/
+   The heights in detail/*.json are adapted from it (resampled, filtered and made relative to each
+   start line), so the licence asks for this notice, which every file carries in its attribution:
+     produced using Copernicus WorldDEM-30 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space
+     GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved
+   (WorldDEM-90 instead of WorldDEM-30 for Baku). The unmodified data carry the notice without
+   "produced using Copernicus WorldDEM-30".
+   The Copernicus DEM GLO-30 Public and GLO-90 are available free of charge to the general public
+   (including commercial use and redistribution of derived data) under the Copernicus DEM licence
+   linked from the registry page (notices under "User Obligations"):
+   https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM
+   Citation asked by the registry: Copernicus Digital Elevation Model (DEM) was accessed on
+   2026-12-11 and 2026-12-12 from https://registry.opendata.aws/copernicus-dem.
+   Data DOI: https://doi.org/10.5270/ESA-c5d3d65
+   The organisations in charge of the Copernicus programme by law or by delegation do not incur
+   any liability for any use of the Copernicus DEM.

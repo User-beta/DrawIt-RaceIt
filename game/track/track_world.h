@@ -23,13 +23,29 @@
 // slow and medium corners on circuits. Barriers stand at the run-off distance (circuit 12 m, more
 // on the outside of corners; kart 4 m; rally 5 m). Wherever another part of the road comes close
 // (hairpins, crossings of figure-8 and rally layouts) everything is limited to the half-way line
-// between the two roads, so barriers and kerbs are cut where they would lie on the other road and
-// cars can drive straight through a crossing. Rally stages are open: the road goes on for 30 m
-// behind A and 60 m past B (a run-out) and a barrier closes both ends.
+// between the two roads, so barriers and kerbs are cut where they would lie on the other road.
+// Rally stages are open: the road goes on for 30 m behind A and 60 m past B (a run-out) and a barrier
+// closes both ends.
+//
+// Elevation (maps version): every centre-line point has a height (world Y). Real circuits take the
+// heights of their detail file (track_h, Copernicus DEM); drawn and generated tracks follow rolling
+// generated hills (TrackDoc::terrain = Hills, the default) or stay at 0 (Flat). The profile is smoothed
+// (a vertical curve) and its gradient capped (20 % real, 12 % generated). No two parts cross flat: at
+// every crossing of the line with itself one road goes over the other with at least
+// TRACK_BRIDGE_CLEARANCE between the road surfaces (the later road, or the one the detail file marks as
+// a bridge, goes up; the other goes down; on drawn and generated tracks no grade in the ramp zones
+// exceeds TRACK_RAMP_GRADE). The lower road passes between concrete abutments under the upper road's
+// deck (track_structures.h); real roads, railways, paths and pit lanes that cross the circuit get
+// overpasses and underpasses there too. Near a crossing the two legs ignore
+// each other for the free space, so the upper road keeps its kerbs and barriers (railings) and the lower
+// one its barriers through the underpass. Banking is 0. The road is flat across; kerbs sit on it, and
+// the run-off strip slopes linearly from the kerb to its outer edge height (edge_h: the road height,
+// or half-way to the other road where two strips meet). Terrain (terrain.h) carries on from there.
 #pragma once
 
 #include "../../engine/base/array.h"
 #include "../vehicle/ground.h"
+#include "terrain.h"
 #include "track_doc.h"
 
 inline Vec3 track_to_world(Vec2 p) { return Vec3(p.x, 0.0f, -p.y); }
@@ -44,6 +60,8 @@ constexpr f32 TRACK_WALL_H = 1.0f;       // barrier height
 constexpr f32 TRACK_WALL_T = 0.3f;       // barrier thickness (the collision line is the track face)
 constexpr f32 TRACK_RALLY_BACK = 30.0f;  // road behind A on rally stages
 constexpr f32 TRACK_RALLY_RUNOUT = 60.0f;  // road past B on rally stages
+constexpr f32 TRACK_BRIDGE_CLEARANCE = 7.0f;  // road surface to road surface at a crossing (5.5 m headroom + deck)
+constexpr f32 TRACK_RAMP_GRADE = 0.10f;  // drawn and generated tracks: steepest grade in a crossing's ramp zone
 
 // Layout of one side of the road at one centre-line point. Offsets are distances from the centre
 // line in metres, measured along that side's normal.
@@ -57,6 +75,7 @@ struct TrackSide {
     u8 gravel = 0;    // gravel trap visible here (from gravel_from to outer)
     u8 line = 0;      // painted edge line visible here
     u8 pad = 0;
+    f32 edge_h = 0;   // height (world Y) of the run-off at `outer`; the strip slopes to it from the kerb
 };
 
 struct TrackWallSeg {
@@ -64,6 +83,51 @@ struct TrackWallSeg {
     Vec2 a2, b2;  // back face, TRACK_WALL_T further out
     u8 cap_a = 0, cap_b = 0;  // a barrier run starts at a / ends at b (the mesh closes the box there)
     u8 pad[2] = {0, 0};       // no uninitialised bytes (worlds are compared bit for bit)
+    f32 ya = 0, yb = 0;       // height of the barrier's foot at a and b (world Y)
+};
+
+// A place where the line crosses itself: one leg goes over the other.
+struct TrackLevelCrossing {
+    Vec2 pos;                 // track space
+    f32 s_over = 0, s_under = 0;  // lap distances of the upper and the lower road
+    f32 h_over = 0, h_under = 0;  // road heights there
+    f32 reach = 0;            // the ramps reach this far along each leg (metres)
+};
+
+// Something that crosses a real circuit on another level (track_structures.h): a road, path,
+// railway or pit lane on a bridge over the track (Overpass) or in an underpass below it (Underpass).
+enum class TrackStructKind : u8 { Overpass, Underpass };
+enum class TrackStructWhat : u8 { Road, Path, Railway, PitLane };
+
+// One point of a structure's centre line (about every 2 m), from the start of one ramp to the end of
+// the other.
+struct TrackStructPoint {
+    Vec2 p;                // track space
+    f32 h = 0;             // its surface (deck top or underpass floor), world Y
+    f32 ground[2] = {0, 0};  // the land's own height beside it, at the walls (left, right of its direction)
+    u8 level = 0;          // 1 = the level part over / under the track's corridor (between abutments)
+    u8 pad[3] = {0, 0, 0};
+};
+
+struct TrackStructure {
+    TrackStructKind kind = TrackStructKind::Overpass;
+    TrackStructWhat what = TrackStructWhat::Road;
+    u8 pad[2] = {0, 0};
+    f32 half_w = 3;        // half width of its carriageway / path / track bed
+    f32 s = 0;             // lap distance where it crosses the centre line (the first one)
+    Vec2 pos;              // and that point (track space)
+    f32 track_h = 0;       // road height of the track there
+    u32 first = 0, count = 0;  // its points in TrackWorld::struct_pts
+};
+
+// What the crossing search found (track_structures.cpp).
+struct TrackStructStats {
+    u32 intersections = 0;  // places where a candidate line crosses the centre line
+    u32 structures = 0;     // structures made (one may cover several intersections)
+    u32 covered = 0;        // intersections inside a structure's level part
+    u32 met = 0;            // lines that end at the corridor (junctions, gates, street crossings)
+    u32 along = 0;          // lines running along the track, or crossing at a shallow angle
+    u32 deep = 0;           // tunnels whose portals are far from the track
 };
 
 // Uniform grid over items (vertex or segment indices), cells in row-major order.
@@ -91,6 +155,10 @@ struct TrackWorld {
     Array<f32> cum;
     Array<Vec2> dir;       // unit travel direction per point (track space)
     Array<f32> lift;       // mesh-only lift of the road near crossings (the later road is on top)
+    Array<f32> height;     // road height (world Y) per point
+    Array<u16> level_zone; // per point: 1 + index into levels where a crossing's ramps are, else 0
+    Array<u8> level_leg;   // per point in a zone: 1 = the upper road, 2 = the lower road
+    Array<TrackLevelCrossing> levels;
     Array<TrackSide> side[2];  // [0] = left, [1] = right of travel
     Array<TrackWallSeg> walls;
 
@@ -98,16 +166,30 @@ struct TrackWorld {
     TrackGrid wgrid;       // wall segments
     Vec2 min, max;         // bounds of everything (track space)
     f32 reach = 0;         // farthest run-off from the centre line
+    TrackTerrain terrain;  // the land around the track (terrain.h)
+    Array<TrackStructure> structures;      // real roads, railways, paths and pit lanes crossing it
+    Array<TrackStructPoint> struct_pts;
+    TrackStructStats struct_stats;
 
     u32 segment_count() const { return closed ? pts.count : (pts.count ? pts.count - 1 : 0); }
 };
 
-// Builds the world. Needs a valid shape built from this document. Deterministic.
-bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld* out);
+// Builds the world. Needs a valid shape built from this document. Deterministic. land: the real
+// circuit's detail (elevation, land use); null for drawn tracks (doc.terrain picks hills or flat).
+bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld* out, const TrackLand* land = nullptr);
+
+// Height of one side's ground at distance d from the centre-line point i: the road (and the kerb's foot)
+// up to the kerb's outer edge, then the run-off sloping to edge_h at outer, edge_h beyond.
+f32 track_side_height(const TrackWorld& w, u32 i, int side, f32 d);
+// Road height at lap distance s (loops wrap; rally clamps to the extended road).
+f32 track_height_at(const TrackWorld& w, f32 s);
 
 // The ground interface for the physics (game/vehicle/ground.h). The world must outlive it.
-// sample: surface, height (0, kerbs up to TRACK_KERB_H) and normal at world XZ; false when farther
-// from the track than any run-off (flat grass). wall: deepest barrier contact of a circle.
+// sample: surface, height and normal at world XZ. On the road, kerbs and run-off it is the road's
+// cross-section at its height; everywhere else the terrain (always true). Where roads lie above each
+// other (a crossing), p.y picks the layer: the highest road surface at most 1.5 m above p.y (cars pass
+// their centre of mass, cameras their eye). wall: deepest barrier contact of a circle whose height
+// p.y is within the barrier's height range (barriers of the other layer at a crossing are ignored).
 Ground track_world_ground(TrackWorld* world);
 bool track_world_sample(const TrackWorld& w, Vec3 p, GroundHit* out);
 bool track_world_wall(const TrackWorld& w, Vec3 p, f32 radius, WallHit* out);
@@ -125,13 +207,14 @@ constexpr u32 TRACK_NO_HINT = ~0u;
 // car moved far away) the whole track is searched.
 TrackPos track_locate(const TrackWorld& w, Vec3 p, u32 hint_index);
 
-// World position on the centre line (y = 0), unit forward and right vectors at lap distance s.
+// World position on the centre line (y = road height), unit forward and right vectors at lap distance s
+// (forward stays horizontal).
 // Loops wrap s; rally clamps to the extended road and continues straight beyond it.
 void track_frame(const TrackWorld& w, f32 s, Vec3* pos, Vec3* forward, Vec3* right);
 
 // Start grid: two by two, staggered, behind the line (slot 0 = pole, on the left of the road, 6 m
 // behind; every next slot 8 m further back on the other side). Rally: single file on the centre,
-// 12 m apart. pos is on the ground (y = 0); heading as described above.
+// 12 m apart. pos is on the road (y = road height); heading as described above.
 void track_grid_slot(const TrackWorld& w, u32 slot, Vec3* pos, f32* heading);
 
 inline f32 track_world_length(const TrackWorld& w) { return w.length; }

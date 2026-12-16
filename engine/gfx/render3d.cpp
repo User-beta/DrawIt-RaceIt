@@ -29,6 +29,7 @@ struct FrameConstants {
     Vec4 cascade_far;
     Vec4 cascade_texel;
     Vec4 shadow_params;
+    Vec4 canopy;  // x where the woods' canopy starts to rise, y where it is full, z its height (metres)
 };
 
 // Must match the Draw block in mesh.hlsl and shadow.hlsl.
@@ -40,7 +41,8 @@ struct DrawConstants {
     Vec4 uv_params;
     Vec4 surface;   // x clear coat, y metallic flakes, z emission, w metalness
     Vec4 surface2;  // x opacity (< 1: drawn see-through after the opaque scene), y texture alpha as a
-                    // specular mask
+                    // specular mask, z 1 = terrain (uv_params = 1 / repeat of grass, dirt, gravel, asphalt),
+                    // w depth pull (metres towards the camera per metre of distance)
 };
 
 struct MaterialLook {
@@ -70,6 +72,13 @@ const MaterialLook LOOKS[(int)MeshMaterial::Count] = {
     {0.60f, 120.0f, 0.00f, 0.00f, 0.50f, 0.0f, 1.6f, 0.0f},           // CarLight: glows
     {0.25f, 50.0f, 0.00f, 0.00f, 0.70f, 0.0f, 0.0f, 0.0f},            // CarDecal: under the clear coat
     {0.04f, 10.0f, 0.00f, 0.00f},                                    // CarSuit
+    {0.015f, 6.0f, 0.00f, 0.22f},                                    // Terrain: like grass (water: shader)
+    {0.03f, 8.0f, 0.00f, 0.00f},                                     // Foliage
+    {0.30f, 60.0f, 0.22f, 0.00f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f}, // Facade: glass (texture alpha) is shiny
+    {0.10f, 20.0f, 0.03f, 0.00f},                                    // Cladding
+    {0.04f, 10.0f, 0.00f, 0.00f},                                    // Roof
+    {0.03f, 10.0f, 0.00f, 0.00f},                                    // Railbed
+    {0.04f, 12.0f, 0.00f, 0.00f},                                    // Concrete
 };
 
 bool see_through(MeshMaterial m) { return LOOKS[(int)m].opacity < 1.0f; }
@@ -97,6 +106,9 @@ struct DrawItem {
     Vec3 center;  // world bounding sphere
     f32 radius = 0;
     f32 world_uv = 0;  // > 0: texture coordinates from world XZ times this
+    f32 depth_pull = 0;
+    u32 inst = 0;      // gfx buffer of instances (instanced draws), else 0
+    u32 inst_first = 0, inst_count = 0;
     bool shadow = true;
     bool transparent = false;
 };
@@ -113,6 +125,7 @@ struct State {
     u32 cascades = 0;
 
     gfx::Pipeline mesh_pipe, alpha_pipe, shadow_pipe, sky_pipe, post_pipe, post_ms_pipe;
+    gfx::Pipeline mesh_inst_pipe, shadow_inst_pipe;  // instanced meshes (trees)
     gfx::Buffer frame_cb, draw_cb, shadow_cb, post_cb;
     gfx::Texture textures[(int)MeshMaterial::Count];
     gfx::Texture shadow_map;
@@ -176,12 +189,23 @@ void create_pipelines() {
     d.attrs[1] = {"NORMAL", 0, gfx::VertexFormat::Float3, (u16)offsetof(MeshVertex, normal)};
     d.attrs[2] = {"TEXCOORD", 0, gfx::VertexFormat::Float2, (u16)offsetof(MeshVertex, u)};
     d.attrs[3] = {"COLOR", 0, gfx::VertexFormat::UByte4Norm, (u16)offsetof(MeshVertex, color)};
-    d.attr_count = 4;
+    d.attrs[4] = {"COLOR", 1, gfx::VertexFormat::UByte4Norm, (u16)offsetof(MeshVertex, blend)};
+    d.attr_count = 5;
     d.blend = gfx::Blend::Opaque;
     d.cull = gfx::Cull::Back;
     d.depth = gfx::Depth::TestGreaterWrite;
     d.samples = 4;
     g.mesh_pipe = gfx::pipeline_create(d);
+
+    // Instanced: the same vertex plus a per-instance record (render3d::Instance).
+    gfx::PipelineDesc di = d;
+    di.vs_entry = "vs_inst";
+    di.instance_stride = sizeof(Instance);
+    di.attrs[5] = {"TEXCOORD", 1, gfx::VertexFormat::Float4, (u16)offsetof(Instance, pos), 1};
+    di.attrs[6] = {"TEXCOORD", 2, gfx::VertexFormat::Float2, (u16)offsetof(Instance, width), 1};
+    di.attrs[7] = {"COLOR", 2, gfx::VertexFormat::UByte4Norm, (u16)offsetof(Instance, color), 1};
+    di.attr_count = 8;
+    g.mesh_inst_pipe = gfx::pipeline_create(di);
 
     d.blend = gfx::Blend::Alpha;
     d.depth = gfx::Depth::TestGreater;
@@ -197,6 +221,12 @@ void create_pipelines() {
     s.slope_depth_bias = 1.5f;
     s.depth_clip = false;  // casters between the sun and the cascade are flattened onto its near plane
     g.shadow_pipe = gfx::pipeline_create(s);
+    s.vs_entry = "vs_inst";
+    s.instance_stride = sizeof(Instance);
+    s.attrs[1] = {"TEXCOORD", 1, gfx::VertexFormat::Float4, (u16)offsetof(Instance, pos), 1};
+    s.attrs[2] = {"TEXCOORD", 2, gfx::VertexFormat::Float2, (u16)offsetof(Instance, width), 1};
+    s.attr_count = 3;
+    g.shadow_inst_pipe = gfx::pipeline_create(s);
 
     gfx::PipelineDesc k;
     k.shader = "sky";
@@ -338,26 +368,43 @@ void fill_draw_constants(DrawConstants* dc, const DrawItem& it, MeshMaterial m) 
     dc->material = Vec4(l.specular, l.gloss, l.reflection, l.variation);
     dc->uv_params = Vec4(it.world_uv, 0, 0, 0);
     dc->surface = Vec4(l.clear_coat, l.flakes, l.emission, l.metal);
-    dc->surface2 = Vec4(l.opacity, l.spec_mask, 0, 0);
+    dc->surface2 = Vec4(l.opacity, l.spec_mask, 0, it.depth_pull);
 }
 
 // Opaque pass: opaque items without their see-through parts. Transparent pass: see-through items
-// (all parts) and the see-through parts (glass) of opaque items.
-void draw_items(bool transparent) {
+// (all parts) and the see-through parts (glass) of opaque items. instanced: only the instanced items
+// (opaque pass, with the instanced pipeline bound), else only the others.
+void draw_items(bool transparent, bool instanced = false) {
     for (const DrawItem& it : g.items) {
+        if ((it.inst != 0) != instanced) continue;
         MeshRec& m = g.meshes[it.mesh];
         if (it.transparent != transparent && !(transparent && m.has_see_through)) continue;
         if (!sphere_visible(g.frustum, 5, it.center, it.radius)) continue;
         gfx::bind_vertex_buffer(m.vb);
         gfx::bind_index_buffer(m.ib);
+        if (instanced) gfx::bind_instance_buffer(gfx::Buffer{it.inst});
         for (const PartRec& p : m.parts) {
             bool part_transparent = it.transparent || see_through(p.material);
             if (part_transparent != transparent) continue;
             DrawConstants dc;
             fill_draw_constants(&dc, it, p.material);
+            if (p.material == MeshMaterial::Terrain) {
+                // Ground textures mixed per vertex (MeshVertex::blend), world-planar coordinates.
+                dc.uv_params = Vec4(1.0f / proctex::metres_per_repeat(MeshMaterial::Grass),
+                                    1.0f / proctex::metres_per_repeat(MeshMaterial::Dirt),
+                                    1.0f / proctex::metres_per_repeat(MeshMaterial::Gravel),
+                                    1.0f / proctex::metres_per_repeat(MeshMaterial::Asphalt));
+                dc.surface2.z = 1.0f;
+                gfx::bind_texture(0, g.textures[(int)MeshMaterial::Grass], gfx::Filter::Anisotropic, gfx::Wrap::Repeat);
+                gfx::bind_texture(2, g.textures[(int)MeshMaterial::Dirt], gfx::Filter::Anisotropic, gfx::Wrap::Repeat);
+                gfx::bind_texture(3, g.textures[(int)MeshMaterial::Gravel], gfx::Filter::Anisotropic, gfx::Wrap::Repeat);
+                gfx::bind_texture(4, g.textures[(int)MeshMaterial::Asphalt], gfx::Filter::Anisotropic, gfx::Wrap::Repeat);
+            } else {
+                gfx::bind_texture(0, g.textures[(int)p.material], gfx::Filter::Anisotropic, gfx::Wrap::Repeat);
+            }
             gfx::buffer_update(g.draw_cb, &dc, sizeof(dc));
-            gfx::bind_texture(0, g.textures[(int)p.material], gfx::Filter::Anisotropic, gfx::Wrap::Repeat);
-            gfx::draw_indexed(p.index_count, p.first_index, 0);
+            if (instanced) gfx::draw_indexed_instanced(p.index_count, p.first_index, 0, it.inst_count, it.inst_first);
+            else gfx::draw_indexed(p.index_count, p.first_index, 0);
         }
     }
 }
@@ -387,7 +434,8 @@ void shutdown() {
     for (gfx::Texture& t : g.textures) gfx::texture_destroy(t);
     gfx::texture_destroy(g.shadow_map);
     destroy_targets();
-    gfx::Pipeline pipes[] = {g.mesh_pipe, g.alpha_pipe, g.shadow_pipe, g.sky_pipe, g.post_pipe, g.post_ms_pipe};
+    gfx::Pipeline pipes[] = {g.mesh_pipe, g.alpha_pipe, g.shadow_pipe, g.sky_pipe, g.post_pipe, g.post_ms_pipe,
+                             g.mesh_inst_pipe, g.shadow_inst_pipe};
     for (gfx::Pipeline p : pipes) gfx::pipeline_destroy(p);
     gfx::Buffer bufs[] = {g.frame_cb, g.draw_cb, g.shadow_cb, g.post_cb};
     for (gfx::Buffer b : bufs) gfx::buffer_destroy(b);
@@ -492,7 +540,7 @@ void begin_frame(const Camera& camera, const Environment& env, Rect viewport) {
     build_frustum(g.view_proj, g.frustum);
 }
 
-void draw_mesh(Mesh m, const Mat4& model, u32 tint, bool cast_shadow) {
+void draw_mesh(Mesh m, const Mat4& model, u32 tint, bool cast_shadow, f32 depth_pull) {
     if (!g.in_frame || !m.id || m.id >= g.meshes.count || !g.meshes[m.id].used) return;
     const MeshRec& r = g.meshes[m.id];
     DrawItem& it = g.items.push();
@@ -506,6 +554,33 @@ void draw_mesh(Mesh m, const Mat4& model, u32 tint, bool cast_shadow) {
     it.radius = r.radius * max_scale(model);
     it.transparent = (tint >> 24) < 255;
     it.shadow = cast_shadow && !it.transparent;
+    it.depth_pull = Max(depth_pull, 0.0f);
+}
+
+Instances instances_create(const Instance* data, u32 count) {
+    if (!data || !count) return Instances();
+    gfx::Buffer b = gfx::buffer_create(gfx::BufferType::Vertex, gfx::Usage::Immutable, sizeof(Instance) * count, data);
+    return Instances{b.id};
+}
+
+void instances_destroy(Instances b) {
+    if (b.id) gfx::buffer_destroy(gfx::Buffer{b.id});
+}
+
+void draw_instanced(Mesh m, Instances b, u32 first, u32 count, Vec3 center, f32 radius, bool cast_shadow) {
+    if (!g.in_frame || !m.id || m.id >= g.meshes.count || !g.meshes[m.id].used || !b.id || !count) return;
+    DrawItem& it = g.items.push();
+    it.mesh = m.id;
+    it.model = Mat4::identity();
+    it.normal_mat = Mat4::identity();
+    it.tint = Vec4(1, 1, 1, 1);
+    it.center = center;
+    it.radius = radius;
+    it.inst = b.id;
+    it.inst_first = first;
+    it.inst_count = count;
+    it.transparent = false;
+    it.shadow = cast_shadow;
 }
 
 void end_frame() {
@@ -570,25 +645,32 @@ void end_frame() {
         }
 
         gfx::begin_pass(gfx::Texture(), g.shadow_map, nullptr, true, 1.0f);
-        gfx::bind_pipeline(g.shadow_pipe);
         gfx::bind_constants(1, g.draw_cb);
         gfx::bind_constants(2, g.shadow_cb);
         for (u32 c = 0; c < nc; c++) {
             gfx::set_viewport((f32)(c * SHADOW_SIZE), 0, (f32)SHADOW_SIZE, (f32)SHADOW_SIZE);
             gfx::buffer_update(g.shadow_cb, &cs[c].light_vp, sizeof(Mat4));
-            for (const DrawItem& it : g.items) {
-                if (!it.shadow) continue;
-                Vec3 p = transform_point(light_rot, it.center);
-                if (fabsf(p.x - cs[c].center_ls.x) > cs[c].radius + it.radius) continue;
-                if (fabsf(p.y - cs[c].center_ls.y) > cs[c].radius + it.radius) continue;
-                if (-p.z - it.radius > cs[c].far_ls) continue;
-                MeshRec& m = g.meshes[it.mesh];
-                DrawConstants dc;
-                fill_draw_constants(&dc, it, MeshMaterial::Plain);
-                gfx::buffer_update(g.draw_cb, &dc, sizeof(dc));
-                gfx::bind_vertex_buffer(m.vb);
-                gfx::bind_index_buffer(m.ib);
-                gfx::draw_indexed(m.index_count, 0, 0);
+            for (int pass = 0; pass < 2; pass++) {
+                gfx::bind_pipeline(pass ? g.shadow_inst_pipe : g.shadow_pipe);
+                for (const DrawItem& it : g.items) {
+                    if (!it.shadow || (it.inst != 0) != (pass == 1)) continue;
+                    Vec3 p = transform_point(light_rot, it.center);
+                    if (fabsf(p.x - cs[c].center_ls.x) > cs[c].radius + it.radius) continue;
+                    if (fabsf(p.y - cs[c].center_ls.y) > cs[c].radius + it.radius) continue;
+                    if (-p.z - it.radius > cs[c].far_ls) continue;
+                    MeshRec& m = g.meshes[it.mesh];
+                    DrawConstants dc;
+                    fill_draw_constants(&dc, it, MeshMaterial::Plain);
+                    gfx::buffer_update(g.draw_cb, &dc, sizeof(dc));
+                    gfx::bind_vertex_buffer(m.vb);
+                    gfx::bind_index_buffer(m.ib);
+                    if (it.inst) {
+                        gfx::bind_instance_buffer(gfx::Buffer{it.inst});
+                        gfx::draw_indexed_instanced(m.index_count, 0, 0, it.inst_count, it.inst_first);
+                    } else {
+                        gfx::draw_indexed(m.index_count, 0, 0);
+                    }
+                }
             }
         }
     }
@@ -607,11 +689,12 @@ void end_frame() {
     fc.sky_horizon = Vec4(e.sky_horizon * e.sky_intensity, 0.0f);
     fc.ambient_sky = Vec4(lerp(e.sky_horizon, e.sky_zenith, 0.6f) * e.ambient_intensity, 0.0f);
     fc.ambient_ground = Vec4(e.ambient_ground * e.ambient_intensity, 0.0f);
-    fc.fog = Vec4(e.fog_density, e.exposure, saturate(e.shadow_strength), 0.0f);
+    fc.fog = Vec4(e.fog_density, e.exposure, saturate(e.shadow_strength), Max(e.fog_height_falloff, 0.0f));
     fc.cascade_far = Vec4(nc > 0 ? cs[0].end_depth : 0, nc > 1 ? cs[1].end_depth : 0, nc > 2 ? cs[2].end_depth : 0,
                           shadow_end);
-    fc.cascade_texel = Vec4(nc > 0 ? cs[0].texel : 0, nc > 1 ? cs[1].texel : 0, nc > 2 ? cs[2].texel : 0, 0);
+    fc.cascade_texel = Vec4(nc > 0 ? cs[0].texel : 0, nc > 1 ? cs[1].texel : 0, nc > 2 ? cs[2].texel : 0, e.time);
     fc.shadow_params = Vec4((f32)nc, 1.0f / (f32)SHADOW_SIZE, nc ? 1.0f / (f32)nc : 1.0f, 0.0f);
+    fc.canopy = Vec4(e.canopy_near, Max(e.canopy_far, e.canopy_near + 1.0f), e.canopy_near > 0.0f ? e.canopy_height : 0.0f, 0.0f);
     gfx::buffer_update(g.frame_cb, &fc, sizeof(fc));
 
     // ---- Opaque scene, sky, see-through meshes (linear HDR, multisampled)
@@ -624,6 +707,8 @@ void end_frame() {
     gfx::bind_constants(1, g.draw_cb);
     gfx::bind_texture(1, g.shadow_map, gfx::Filter::Shadow, gfx::Wrap::Clamp);
     draw_items(false);
+    gfx::bind_pipeline(g.mesh_inst_pipe);
+    draw_items(false, true);
 
     gfx::bind_pipeline(g.sky_pipe);
     gfx::draw(3, 0);

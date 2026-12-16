@@ -13,7 +13,17 @@ bool drive_track_build(const TrackDoc& doc, DriveTrack* out) {
     out->built = false;
     track_doc_copy(doc, &out->doc);
     if (!track_build(out->doc, &out->shape) || !out->shape.valid) return false;
-    if (!track_world_build(out->doc, out->shape, &out->world)) return false;
+    TrackLand land;
+    const TrackLand* lp = nullptr;
+    if (out->detail.valid && out->layout_cum.count >= 4) {
+        land.detail = &out->detail;
+        land.pivot = out->shape.pivot;
+        land.scale = out->shape.scale;
+        land.layout_cum = out->layout_cum.data;
+        land.layout_count = out->layout_cum.count - 1;
+        lp = &land;
+    }
+    if (!track_world_build(out->doc, out->shape, &out->world, lp)) return false;
     out->ground = track_world_ground(&out->world);
     out->car = drive_car_for(out->doc.kind);
     out->hash = ghost_track_hash(out->doc);

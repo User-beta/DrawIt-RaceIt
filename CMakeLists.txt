@@ -46,6 +46,7 @@ add_library(drawit_core STATIC
     engine/io/json.cpp
     engine/io/sharecode.cpp
     engine/math/spline.cpp
+    engine/gfx/proctex.cpp  # procedural textures: portable (the scenery meshes read their repeat sizes)
 )
 
 # ---- Track model, pipeline and generators (portable, unit tested)
@@ -60,6 +61,12 @@ target_link_libraries(drawit_track PUBLIC drawit_core)
 add_library(drawit_sim STATIC
     game/track/track_world.cpp
     game/track/track_mesh.cpp
+    game/track/track_structures.cpp
+    game/track/circuit_detail.cpp
+    game/track/terrain.cpp
+    game/track/terrain_mesh.cpp
+    game/track/scenery.cpp
+    game/track/scenery_mesh.cpp
     game/vehicle/ground.cpp
     game/vehicle/car.cpp
     game/vehicle/autopilot.cpp
@@ -79,7 +86,6 @@ add_library(drawit_engine STATIC
     engine/input/input.cpp
     engine/gfx/draw2d.cpp
     engine/gfx/render3d.cpp
-    engine/gfx/proctex.cpp
     engine/ui/font.cpp
     engine/ui/ui.cpp
     engine/audio/audio.cpp
@@ -102,6 +108,8 @@ add_executable(DrawIt-RaceIt WIN32
     game/screens/editor_screen.cpp
     game/screens/scene_test.cpp
     game/screens/drive_screen.cpp
+    game/track/terrain_view.cpp
+    game/track/scenery_view.cpp
     game/drive_test.cpp
     game/engine_sound.cpp
     platform/win32/win32_main.cpp
@@ -137,7 +145,12 @@ add_executable(drawit_tests
     tests/test_generators.cpp
     tests/test_vehicle.cpp
     tests/test_world.cpp
+    tests/test_terrain.cpp
+    tests/test_crossings.cpp
+    tests/test_scenery.cpp
 )
 target_link_libraries(drawit_tests PRIVATE drawit_core drawit_sim drawit_track)
+# Tests that read the shipped game data (circuit detail files) find it here.
+target_compile_definitions(drawit_tests PRIVATE "DRAWIT_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\"")
 enable_testing()
 add_test(NAME unit COMMAND drawit_tests)

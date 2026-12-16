@@ -190,8 +190,13 @@ void screen_tracks(Rect area) {
 
     Rect foot = cut_bottom(&in, ui::pt(48));
     cut_bottom(&in, ui::pt(10));
-    Rect credit = cut_bottom(&in, ui::pt(20));
-    ui::text(credit, "Layout: map data \xC2\xA9 OpenStreetMap contributors (ODbL)", font::UI, ui::SIZE_SMALL - 1, t.dim, ui::Align::Right);
+    // Credits for the layout, the land around it (OpenStreetMap) and the elevation (Copernicus DEM).
+    Rect credit2 = cut_bottom(&in, ui::pt(18));
+    Rect credit = cut_bottom(&in, ui::pt(18));
+    ui::text(credit, "Layout and land: map data \xC2\xA9 OpenStreetMap contributors (ODbL)", font::UI, ui::SIZE_SMALL - 1, t.dim,
+             ui::Align::Right);
+    ui::text(credit2, "Elevation: produced using Copernicus WorldDEM-30 \xC2\xA9 DLR e.V. 2010-2014 and \xC2\xA9 Airbus 2014-2018",
+             font::UI, ui::SIZE_SMALL - 1, t.dim, ui::Align::Right);
     Rect map_area = rect_inset(in, ui::pt(16), ui::pt(16));
     draw_track_map(map_area, tr, g.lap_s, true);
 

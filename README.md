@@ -57,6 +57,21 @@ py -3 -I tools\circuits\build_tracks.py    # find each racing loop and write the
 `build_tracks.py` also writes `out\circuits\contact.png`, a sheet with every layout for a quick check.
 Circuit layouts: map data © OpenStreetMap contributors, available under the Open Database Licence.
 
+The real surroundings and elevation of each circuit (pit lanes, run-off, barriers, buildings,
+grandstands, roads, railways, water, trees, land use and heights) are in
+`data\tracks\world\detail\<id>.json` (format: [docs/CIRCUIT-DETAIL-FORMAT.md](docs/CIRCUIT-DETAIL-FORMAT.md)).
+The game builds the terrain and scenery of the built-in circuits from them.
+
+```powershell
+py -3 -I tools\circuits\fetch_detail.py    # download map data and elevation around each circuit (cached)
+py -3 -I tools\circuits\build_detail.py    # write data\tracks\world\detail\<id>.json [id ...]
+```
+
+Map data © OpenStreetMap contributors (ODbL). Elevation produced using Copernicus WorldDEM-30
+© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the
+European Union and ESA; all rights reserved (WorldDEM-90 for Baku). Licence texts:
+`data\tracks\world\LICENSE.txt`.
+
 The game keeps its settings and saves in `%APPDATA%\NWorks\DrawIt-RaceIt`.
 
 ### Command line

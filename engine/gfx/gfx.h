@@ -35,6 +35,7 @@ struct VertexAttr {
     u8 semantic_index = 0;
     VertexFormat format = VertexFormat::Float2;
     u16 offset = 0;
+    u8 slot = 0;  // 0 = per vertex (bind_vertex_buffer), 1 = per instance (bind_instance_buffer)
 };
 
 enum class Blend : u8 { Opaque, Alpha, Premultiplied, Additive };
@@ -47,9 +48,11 @@ enum class Wrap : u8 { Clamp, Repeat };
 
 struct PipelineDesc {
     const char* shader = nullptr;  // file name in data/shaders without extension
-    VertexAttr attrs[10];
+    const char* vs_entry = "vs_main";  // vertex shader function (the pixel shader is always ps_main)
+    VertexAttr attrs[12];
     u32 attr_count = 0;
     u32 stride = 0;
+    u32 instance_stride = 0;  // bytes per instance of the slot 1 attributes (instanced pipelines)
     Blend blend = Blend::Opaque;
     Cull cull = Cull::Back;
     Depth depth = Depth::None;
@@ -93,11 +96,14 @@ void set_viewport(f32 x, f32 y, f32 w, f32 h);
 void set_scissor(i32 x, i32 y, i32 w, i32 h);
 void bind_pipeline(Pipeline p);
 void bind_vertex_buffer(Buffer b, u32 offset_bytes = 0);
+// Per-instance data (slot 1) for an instanced pipeline: a Vertex buffer of instance_stride records.
+void bind_instance_buffer(Buffer b, u32 offset_bytes = 0);
 void bind_index_buffer(Buffer b, u32 offset_bytes = 0);
 void bind_constants(u32 slot, Buffer b);  // visible to vertex and pixel shaders
 void bind_texture(u32 slot, Texture t, Filter filter = Filter::Linear, Wrap wrap = Wrap::Clamp);
 void draw(u32 vertex_count, u32 first_vertex);
 void draw_indexed(u32 index_count, u32 first_index, i32 base_vertex);
+void draw_indexed_instanced(u32 index_count, u32 first_index, i32 base_vertex, u32 instance_count, u32 first_instance);
 void resolve(Texture msaa_source, Texture target);
 // Highest multisample count <= wanted (1, 2, 4 or 8) that render targets of both formats support.
 i32 msaa_supported(Format color, Format depth, i32 wanted);

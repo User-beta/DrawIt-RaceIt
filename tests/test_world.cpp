@@ -85,7 +85,12 @@ void check_world(const TrackWorld& w, const char* what) {
         GroundHit gh;
         g.sample(g.user, p, &gh);
         Surface want = w.kind == TrackKind::Rally ? Surface::Dirt : Surface::Asphalt;
-        if (gh.surface != want || gh.height != 0.0f) not_road++;
+        // On the road at its own height (track_frame gives the road height; at a crossing p.y picks
+        // this road's layer).
+        if (gh.surface != want || fabsf(gh.height - p.y) > 1e-3f) {
+            if (not_road < 2) printf("    %s: s=%.1f surface %d height %.3f road %.3f\n", what, (double)s, (int)gh.surface, (double)gh.height, (double)p.y);
+            not_road++;
+        }
     }
     CHECK(contacts == 0);
     CHECK(not_road == 0);
@@ -261,17 +266,32 @@ TEST(world_figure8_crossing) {
         }
     }
     CHECK(bad == 0);
-    // Kerbs and edge lines are cut where they would lie on the other road.
+    // No flat crossing (user, 2026-12-12): one road goes over the other with the full clearance, and
+    // each keeps its edge lines; the layer under a query follows its height.
+    CHECK(w.levels.count == 1);
+    const TrackLevelCrossing& lc = w.levels[0];
+    CHECK(lc.h_over - lc.h_under >= TRACK_BRIDGE_CLEARANCE - 0.01f);
+    CHECK_NEAR(track_height_at(w, lc.s_over), lc.h_over, 1e-3f);
     Ground g = track_world_ground(&w);
     GroundHit h;
-    g.sample(g.user, track_to_world(c.pos), &h);
-    CHECK(h.surface == Surface::Asphalt);
-    u32 near_lines = 0;
+    Vec3 at = track_to_world(c.pos);
+    at.y = lc.h_under + 0.4f;
+    g.sample(g.user, at, &h);
+    CHECK(h.surface == Surface::Asphalt && fabsf(h.height - lc.h_under) < 0.05f);
+    at.y = lc.h_over + 0.4f;
+    g.sample(g.user, at, &h);
+    CHECK(h.surface == Surface::Asphalt && fabsf(h.height - lc.h_over) < 0.05f);
+    u32 near_lines = 0, near_pts = 0;
     for (u32 i = 0; i < w.pts.count; i++) {
         if (distance(w.pts[i], c.pos) > w.half_width * 0.5f) continue;
-        near_lines += w.side[0][i].line + w.side[1][i].line + w.side[0][i].kerb + w.side[1][i].kerb;
+        near_pts++;
+        near_lines += w.side[0][i].line + w.side[1][i].line;
     }
-    CHECK(near_lines == 0);
+    CHECK(near_pts > 0 && near_lines == 2 * near_pts);
+    // A barrier of the lower road does not touch a car on the bridge.
+    WallHit wh;
+    at.y = lc.h_over + 0.4f;
+    CHECK(!g.wall(g.user, at, w.half_width - 0.5f, &wh));
     // The later road is drawn on top.
     f32 lift_b = 0, lift_a = 0;
     for (u32 i = 0; i < w.pts.count; i++) {
@@ -364,7 +384,8 @@ TEST(mesh_sanity) {
             has_barrier = has_barrier || part.material == MeshMaterial::Barrier;
             has_line = has_line || part.material == MeshMaterial::Line;
             if (road || part.material == MeshMaterial::Grass || part.material == MeshMaterial::Line) {
-                for (const MeshVertex& v : part.verts) road_up = road_up && v.normal == Vec3(0, 1, 0);
+                // Up, tilted by the grade (and the run-off's cross slope).
+                for (const MeshVertex& v : part.verts) road_up = road_up && v.normal.y > 0.9f;
                 // Every triangle faces up (counter-clockwise seen from above).
                 for (u32 t = 0; t + 2 < part.indices.count; t += 3) {
                     Vec3 a = part.verts[part.indices[t]].pos, b = part.verts[part.indices[t + 1]].pos,
@@ -491,24 +512,19 @@ TEST(timing_backwards_over_line) {
 }
 
 TEST(timing_track_limits) {
+    // Going off never invalidates a lap (user, 2026-12-12); the physics slow the car instead.
     TimingRig rig;
     rig.init(false);
     f32 L = rig.world.length;
     f32 hw = rig.world.half_width;
     rig.drive(L - 5, L + 50, 1.0f);
-    // Half a second off: fine. Two wheels off (lateral just past the edge): fine.
     rig.drive(L + 51, L + 110, 1.0f, hw + 0.5f);
     rig.drive(L + 111, L + 170, 1.0f, hw + 5.0f);
+    u8 ev = rig.drive(L + 171, L + 351, 1.0f, hw + 5.0f);  // 1.5 s fully off
+    CHECK(!(ev & LAP_EVENT_INVALIDATED));
     CHECK(rig.timer.lap_valid);
-    // 1.5 s off: lap invalid.
-    u8 ev = rig.drive(L + 171, L + 351, 1.0f, hw + 5.0f);
-    CHECK(ev & LAP_EVENT_INVALIDATED);
-    CHECK(!rig.timer.lap_valid);
     rig.drive(L + 352, 2 * L + 5, 1.0f);
-    CHECK(rig.timer.laps == 1 && !rig.timer.last_valid && rig.timer.best_ms == 0);
-    // The next lap is valid again and becomes the best.
-    rig.drive(2 * L + 6, 3 * L + 5, 1.0f);
-    CHECK(rig.timer.laps == 2 && rig.timer.last_valid && rig.timer.best_ms == rig.timer.last_ms);
+    CHECK(rig.timer.laps == 1 && rig.timer.last_valid && rig.timer.best_ms == rig.timer.last_ms);
     CHECK(rig.timer.best_sector_ms[0] > 0 && rig.timer.best_sector_ms[2] > 0);
 }
 

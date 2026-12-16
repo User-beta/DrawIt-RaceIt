@@ -15,9 +15,9 @@
 // every interval is ms(end) - ms(begin), so sector times always add up exactly to the lap time.
 //
 // Track limits (kept simple): the car is "off" while |lateral| - car_half_width > road half width,
-// i.e. even its nearest wheels are past the edge line. One continuous excursion longer than
-// TIMING_OFF_TICKS (1 s) invalidates the running lap. Invalid laps still count, but never become
-// the best lap or set best sectors.
+// i.e. even its nearest wheels are past the edge line. Going off never invalidates a lap (user,
+// 2026-12-12); the physics slow the car to 60 km/h off the road instead. A lap only becomes invalid
+// from a reset or a settings change; invalid laps still count, but never become the best lap.
 //
 // Live delta: while a lap runs, the time at every TIMING_DELTA_STEP_M metres is stored; once there
 // is a best lap, delta_ms = current lap time - best lap time at the same distance (interpolated),
@@ -28,7 +28,7 @@
 #include "../track/track_world.h"
 
 constexpr u32 TIMING_TICK_HZ = 120;
-constexpr u32 TIMING_OFF_TICKS = 120;       // more than 1 s with all wheels off invalidates the lap
+constexpr u32 TIMING_OFF_TICKS = 120;       // 1 s of all wheels off (counted only; laps stay valid)
 constexpr f32 TIMING_DELTA_STEP_M = 10.0f;
 constexpr f32 TIMING_MAX_STEP_M = 50.0f;    // larger jumps per tick (resets, teleports) cross nothing
 

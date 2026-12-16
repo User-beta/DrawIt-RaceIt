@@ -30,6 +30,24 @@ struct Mesh {
 };
 inline bool valid(Mesh m) { return m.id != 0; }
 
+// One copy of an instanced mesh (trees, posts): the mesh is scaled (x and z by width, y by height),
+// turned about +Y by yaw (radians, the same sense as a model matrix rotation about +Y) and moved to pos.
+// color (sRGB RGBA8) multiplies the colours of the vertices whose MeshVertex::blend red byte is 255.
+struct Instance {
+    Vec3 pos;
+    f32 yaw = 0;
+    f32 width = 1, height = 1;
+    u32 color = 0xFFFFFFFFu;
+    u32 pad = 0;
+};
+static_assert(sizeof(Instance) == 32, "Instance layout is shared with the shaders");
+
+// A GPU buffer of instances (immutable).
+struct Instances {
+    u32 id = 0;
+};
+inline bool valid(Instances b) { return b.id != 0; }
+
 struct Camera {
     Vec3 position = Vec3(0, 2, -8);
     Vec3 forward = Vec3(0, 0, 1);  // look direction (normalised by the renderer)
@@ -49,10 +67,15 @@ struct Environment {
     Vec3 ambient_ground = Vec3(0.30f, 0.29f, 0.22f);  // light bounced up from the ground
     f32 ambient_intensity = 0.55f;                // hemispheric ambient (sky above, ground below)
     f32 fog_density = 0.0015f;                    // per metre; distant things fade into the sky colour
+    f32 fog_height_falloff = 0.0f;                // 1/m: thinner fog higher up (0 = the same everywhere)
     f32 exposure = 0.95f;
     f32 shadow_strength = 0.85f;                  // 0 = no visible shadows, 1 = only ambient in shadow
     bool ground_plane = true;                     // the endless grass plane
     f32 ground_height = 0.0f;                     // put it a little below track/terrain meshes
+    f32 time = 0.0f;                              // seconds, for moving water
+    // Far woods: terrain vertices in woods (MeshVertex::u) rise into a canopy of this height between
+    // canopy_near and canopy_far metres from the camera (where the instanced trees end). 0 = off.
+    f32 canopy_near = 0.0f, canopy_far = 0.0f, canopy_height = 20.0f;
 };
 
 void init(Quality q);
@@ -69,7 +92,15 @@ void mesh_destroy(Mesh m);
 void begin_frame(const Camera& camera, const Environment& env, Rect viewport = Rect());
 // tint multiplies the vertex colours (sRGB RGBA8, byte 0 = red). Alpha below 255 draws the mesh
 // see-through after the opaque scene (ghost cars); see-through meshes cast no shadows.
-void draw_mesh(Mesh m, const Mat4& model, u32 tint = 0xFFFFFFFFu, bool cast_shadow = true);
+// depth_pull > 0: every vertex is drawn this many metres per metre of distance (plus 3 cm) closer to the
+// camera, so meshes draped on the terrain (roads, paths) stay on top of its coarser far patches.
+void draw_mesh(Mesh m, const Mat4& model, u32 tint = 0xFFFFFFFFu, bool cast_shadow = true, f32 depth_pull = 0.0f);
+
+Instances instances_create(const Instance* data, u32 count);
+void instances_destroy(Instances b);
+// Draws instances first .. first + count - 1 of b with mesh m (opaque only). center / radius: a world
+// bounding sphere of all of them (frustum and shadow culling).
+void draw_instanced(Mesh m, Instances b, u32 first, u32 count, Vec3 center, f32 radius, bool cast_shadow = true);
 void end_frame();
 
 // Matrices of the current frame (valid after begin_frame).

@@ -26,6 +26,13 @@
 //   CarDecal race number digits, a 5 x 4 grid of cells (u 0.2 wide, v 0.25 high): rows 0-1 black
 //            digits 0-4 / 5-9 on white, rows 2-3 white digits on black (tinted by the vertex colour)
 //   CarSuit  fine fabric weave
+//   Foliage  overlapping leaves, near-white (the vertex colour makes them green)
+//   Facade   one bay (u) by one floor (v, v = 0 at the floor's top) of a wall with a window; alpha = 1
+//            on the glass (the renderer makes only the glass shiny)
+//   Cladding corrugated metal panels, ribs along v
+//   Roof     staggered tile rows along u (10 rows per repeat)
+//   Railbed  ballast, u 0..1 across a 3.2 m bed, five sleepers per repeat along v
+//   Concrete cast concrete with faint stains
 #pragma once
 
 #include "mesh_data.h"

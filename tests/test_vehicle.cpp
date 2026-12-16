@@ -439,6 +439,30 @@ TEST(vehicle_standard_never_locks_or_spins) {
     }
 }
 
+TEST(vehicle_standard_offroad_speed_cap) {
+    // Off the road (grass, gravel) Standard cars are held to 60 km/h (user, 2026-12-12), even on full throttle.
+    const CarClass classes[3] = {CarClass::Formula, CarClass::Kart, CarClass::Rally};
+    const Surface surfaces[2] = {Surface::Grass, Surface::Gravel};
+    for (u32 si = 0; si < 2; si++) {
+        SurfaceGround sg = {surfaces[si]};
+        Ground g = surface_plane(&sg);
+        for (u32 ci = 0; ci < 3; ci++) {
+            CarState s;
+            car_reset(&s, classes[ci], Vec3(0, 0, 0), 0, g);
+            s.vel = car_forward(s) * (200.0f / 3.6f);
+            CarInput in;
+            in.throttle = 1;
+            f32 at2 = 0;
+            for (u32 t = 0; t < 120 * 6; t++) {
+                car_step(&s, classes[ci], Handling::Standard, Assists(), in, g);
+                if (t == 120 * 2) at2 = s.speed_kmh;
+            }
+            printf("    offroad %u class %u: %.0f km/h after 2 s, %.1f km/h after 6 s\n", si, ci, at2, s.speed_kmh);
+            CHECK(s.speed_kmh <= 60.5f);
+        }
+    }
+}
+
 TEST(vehicle_formula_cornering) {
     f32 gs = steady_lateral_g(CarClass::Formula, Handling::Standard, 200);
     f32 gb = steady_lateral_g(CarClass::Formula, Handling::FormulaBeta, 200);

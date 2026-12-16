@@ -145,6 +145,25 @@ u32 track_group_count() { return g.groups.count; }
 const TrackGroup& track_group_get(u32 index) { return g.groups[index]; }
 Str track_attribution() { return g.attribution.str(); }
 
+bool track_detail_load(const TrackInfo& t, CircuitDetail* out) {
+    *out = CircuitDetail();
+    StrBuf path = str_format("%s/tracks/world/detail/%s.json", StrBuf(plat::game_data_dir()).c_str(), t.id.c_str());
+    StrBuf text;
+    if (!plat::file_read_text(path.str(), &text)) {
+        LOG_WARN("No detail file for circuit %s", t.id.c_str());
+        return false;
+    }
+    StrBuf err;
+    if (!circuit_detail_parse(text.str(), out, &err)) {
+        LOG_WARN("Detail file of %s: %s", t.id.c_str(), err.c_str());
+        *out = CircuitDetail();
+        return false;
+    }
+    if (out->track_h.count && out->track_h.count != t.points.count)
+        LOG_WARN("Detail file of %s: %u heights for %u points", t.id.c_str(), out->track_h.count, t.points.count);
+    return true;
+}
+
 void track_sample(const TrackInfo& t, f32 s, Vec2* pos, Vec2* dir) {
     u32 n = t.points.count;
     s = fmodf(s, t.length_m);

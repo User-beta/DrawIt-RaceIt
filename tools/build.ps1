@@ -92,6 +92,11 @@ if ($Test) {
         @{ name = 'rally2';       args = @('--generator', 'rally', '--seed', '2') },
         # A figure-8: the crossing must not confuse the track position or the lap count.
         @{ name = 'figure8';      args = @('--track-file', (Join-Path $root 'tests/tracks/figure8.json')) },
+        # Real circuits with their real elevation (detail files): Spa's climbs and the Nordschleife.
+        @{ name = 'spa';          args = @('--circuit', 'francorchamps') },
+        @{ name = 'nordschleife'; args = @('--circuit', 'nordschleife') },
+        # Suzuka crosses itself (real bridge) and has underpasses under the track.
+        @{ name = 'suzuka';       args = @('--circuit', 'suzuka') },
         # Scripted: backwards over the start line (no lap), the R reset, then the autopilot.
         @{ name = 'gp3-reverse-reset'; args = @('--generator', 'gp', '--seed', '3', '--script', (Join-Path $root 'tests\scripts\drive-reverse-reset.txt'));
            expect = '^lap 1 \S+ invalid, lap 2 \S+ valid$' }

@@ -78,6 +78,7 @@ struct State {
     gfx::Stats stats, last_stats;
     DXGI_FORMAT index_format = DXGI_FORMAT_R32_UINT;
     u32 stride = 0;
+    u32 instance_stride = 0;
 };
 
 State g;
@@ -186,7 +187,8 @@ bool compile_pipeline_shaders(PipelineRec& rec) {
     ID3DBlob* vs_blob = nullptr;
     ID3DBlob* ps_blob = nullptr;
     ID3DBlob* err = nullptr;
-    HRESULT hr = g.compile(src.c_str(), src.len(), path.c_str(), nullptr, nullptr, "vs_main", sm5 ? "vs_5_0" : "vs_4_0",
+    HRESULT hr = g.compile(src.c_str(), src.len(), path.c_str(), nullptr, nullptr,
+                           rec.desc.vs_entry ? rec.desc.vs_entry : "vs_main", sm5 ? "vs_5_0" : "vs_4_0",
                            flags, 0, &vs_blob, &err);
     if (FAILED(hr)) {
         LOG_ERROR("Vertex shader %s: %s", rec.shader, err ? (const char*)err->GetBufferPointer() : "failed");
@@ -210,7 +212,7 @@ bool compile_pipeline_shaders(PipelineRec& rec) {
     bool ok = SUCCEEDED(g.device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), nullptr, &vs)) &&
               SUCCEEDED(g.device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), nullptr, &ps));
     if (ok && rec.desc.attr_count > 0) {
-        D3D11_INPUT_ELEMENT_DESC el[10];
+        D3D11_INPUT_ELEMENT_DESC el[12];
         for (u32 i = 0; i < rec.desc.attr_count; i++) {
             const gfx::VertexAttr& a = rec.desc.attrs[i];
             el[i] = {};
@@ -223,9 +225,10 @@ bool compile_pipeline_shaders(PipelineRec& rec) {
                 case gfx::VertexFormat::Float4: el[i].Format = DXGI_FORMAT_R32G32B32A32_FLOAT; break;
                 case gfx::VertexFormat::UByte4Norm: el[i].Format = DXGI_FORMAT_R8G8B8A8_UNORM; break;
             }
-            el[i].InputSlot = 0;
+            el[i].InputSlot = a.slot;
             el[i].AlignedByteOffset = a.offset;
-            el[i].InputSlotClass = D3D11_INPUT_PER_VERTEX_DATA;
+            el[i].InputSlotClass = a.slot ? D3D11_INPUT_PER_INSTANCE_DATA : D3D11_INPUT_PER_VERTEX_DATA;
+            el[i].InstanceDataStepRate = a.slot ? 1 : 0;
         }
         ok = SUCCEEDED(g.device->CreateInputLayout(el, rec.desc.attr_count, vs_blob->GetBufferPointer(),
                                                    vs_blob->GetBufferSize(), &layout));
@@ -686,6 +689,7 @@ void bind_pipeline(Pipeline p) {
     g.ctx->RSSetState(r.raster);
     g.ctx->OMSetDepthStencilState(r.depth, 0);
     g.stride = r.desc.stride;  // used by bind_vertex_buffer
+    g.instance_stride = r.desc.instance_stride;  // used by bind_instance_buffer
 }
 
 void bind_vertex_buffer(Buffer b, u32 offset) {
@@ -693,6 +697,13 @@ void bind_vertex_buffer(Buffer b, u32 offset) {
     UINT stride = g.stride;
     UINT off = offset;
     g.ctx->IASetVertexBuffers(0, 1, &g.buffers[b.id].buf, &stride, &off);
+}
+
+void bind_instance_buffer(Buffer b, u32 offset) {
+    if (!b.id || b.id >= g.buffers.count) return;
+    UINT stride = g.instance_stride;
+    UINT off = offset;
+    g.ctx->IASetVertexBuffers(1, 1, &g.buffers[b.id].buf, &stride, &off);
 }
 
 void bind_index_buffer(Buffer b, u32 offset) {
@@ -727,6 +738,13 @@ void draw_indexed(u32 count, u32 first_index, i32 base_vertex) {
     g.ctx->DrawIndexed(count, first_index, base_vertex);
     g.stats.draw_calls++;
     g.stats.triangles += count / 3;
+}
+
+void draw_indexed_instanced(u32 count, u32 first_index, i32 base_vertex, u32 instances, u32 first_instance) {
+    if (!instances) return;
+    g.ctx->DrawIndexedInstanced(count, instances, first_index, base_vertex, first_instance);
+    g.stats.draw_calls++;
+    g.stats.triangles += count / 3 * instances;
 }
 
 void resolve(Texture src, Texture dst) {

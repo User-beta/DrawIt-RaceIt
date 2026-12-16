@@ -405,11 +405,115 @@ void car_decal(i32 size, Image* out) {
 
 }  // namespace
 
+
+// ---- Scenery materials
+
+Vec3 foliage(i32 x, i32 y, f32 u, f32 v) {
+    // Overlapping leaves: small cells, each a leaf with its own shade, dark gaps between them.
+    Cell a = worley(u, v, 26, 401u);
+    Cell b = worley(u + 0.37f, v + 0.11f, 17, 409u);
+    f32 shade_a = 0.78f + 0.30f * ((f32)(a.id >> 8) * (1.0f / 16777216.0f));
+    f32 shade_b = 0.70f + 0.30f * ((f32)(b.id >> 8) * (1.0f / 16777216.0f));
+    f32 ea = smoothstep(0.0f, 0.22f, a.f2 - a.f1), eb = smoothstep(0.0f, 0.22f, b.f2 - b.f1);
+    f32 l = Max(shade_a * (0.55f + 0.45f * ea), shade_b * (0.50f + 0.50f * eb) * 0.92f);
+    l *= 0.86f + 0.28f * fbm(u, v, 4, 3, 419u);
+    l *= 1.0f + grain(x, y, 421u) * 0.10f;
+    f32 warm = fbm(u, v, 3, 2, 431u);
+    return Vec3(l * (0.92f + warm * 0.12f), l, l * (0.86f + (1.0f - warm) * 0.08f));
+}
+
+// One bay (u) by one floor (v, 0 = the floor's top) with a window; alpha = 1 on the glass.
+Vec3 facade(i32 x, i32 y, f32 u, f32 v, f32* alpha) {
+    f32 wall = 0.84f + (fbm(u, v, 4, 3, 503u) - 0.5f) * 0.06f + grain(x, y, 509u) * 0.035f;
+    Vec3 c(wall, wall * 0.985f, wall * 0.96f);
+    // The floor slab: a slightly darker band at the top of every floor.
+    if (v < 0.05f) c = c * 0.86f;
+    *alpha = 0.0f;
+    const f32 u0 = 0.18f, u1 = 0.82f, v0 = 0.24f, v1 = 0.80f, fr = 0.022f;
+    if (u > u0 - fr && u < u1 + fr && v > v0 - fr && v < v1 + fr) {
+        bool glass = u > u0 && u < u1 && v > v0 && v < v1 && fabsf(u - 0.5f) > 0.012f && fabsf(v - 0.46f) > 0.010f;
+        if (glass) {
+            // Dark glass, lighter towards the top (the sky it reflects), a faint diagonal sheen.
+            f32 t = (v - v0) / (v1 - v0);
+            f32 g = 0.13f + 0.10f * (1.0f - t) + 0.05f * smoothstep(0.35f, 0.5f, fabsf(fmodf(u + v, 1.0f) - 0.5f));
+            c = Vec3(g * 0.85f, g * 0.95f, g * 1.12f);
+            *alpha = 1.0f;
+        } else {
+            c = Vec3(0.70f, 0.70f, 0.69f);  // frame and mullions
+        }
+    } else if (u > u0 - 0.04f && u < u1 + 0.04f && v >= v1 + fr && v < v1 + fr + 0.035f) {
+        c = Vec3(0.90f, 0.89f, 0.86f);  // sill
+    } else if (u > u0 - fr && u < u1 + fr && v > v1 + fr + 0.035f && v < v1 + fr + 0.08f) {
+        c = c * 0.90f;  // the sill's shadow and streaks below it
+    }
+    return c;
+}
+
+Vec3 cladding(i32 x, i32 y, f32 u, f32 v) {
+    // Ribs along v: a trapezoid profile 10 times per repeat, lit from one side.
+    f32 r = fmodf(u * 10.0f, 1.0f);
+    f32 lit = r < 0.18f ? 0.84f : r < 0.30f ? 1.02f : r < 0.68f ? 0.92f : r < 0.80f ? 0.80f : 0.88f;
+    f32 panel = (fmodf(v * 2.0f, 1.0f) < 0.012f) ? 0.80f : 1.0f;  // panel joints
+    f32 dirt = 1.0f - 0.10f * fbm(u, v, 3, 3, 601u);
+    f32 l = 0.80f * lit * panel * dirt + grain(x, y, 607u) * 0.03f;
+    return Vec3(l, l, l * 1.01f);
+}
+
+Vec3 roof_tiles(i32 x, i32 y, f32 u, f32 v) {
+    // Rows of tiles along u (one row = 1/10 of the repeat), staggered, each with its own shade.
+    f32 rowf = v * 10.0f;
+    i32 row = (i32)floorf(rowf);
+    f32 rv = rowf - (f32)row;
+    f32 colf = u * 12.0f + ((row & 1) ? 0.5f : 0.0f);
+    i32 col = (i32)floorf(colf);
+    f32 cu = colf - (f32)col;
+    f32 shade = 0.80f + 0.22f * hashf((u32)wrapi(col, 12), (u32)wrapi(row, 10), 701u);
+    f32 l = shade * (0.78f + 0.22f * rv);           // each tile darker at its top edge (the overlap)
+    if (rv < 0.08f) l *= 0.62f;                     // the shadow line under the row above
+    if (cu < 0.04f || cu > 0.96f) l *= 0.82f;       // the joints
+    l *= 1.0f + grain(x, y, 709u) * 0.06f;
+    l *= 0.92f + 0.10f * fbm(u, v, 3, 2, 719u);    // weathering
+    return Vec3(l, l, l);
+}
+
+Vec3 railbed(i32 x, i32 y, f32 u, f32 v) {
+    Cell c = worley(u, v, 48, 801u);
+    f32 tone = (f32)(c.id >> 8) * (1.0f / 16777216.0f);
+    f32 edge = smoothstep(0.0f, 0.14f, c.f2 - c.f1);
+    Vec3 stone = lerp(Vec3(0.40f, 0.38f, 0.35f), Vec3(0.58f, 0.55f, 0.50f), tone);
+    Vec3 col = lerp(Vec3(0.20f, 0.19f, 0.17f), stone, edge);
+    // Five sleepers per repeat, across the bed between u 0.12 and 0.88.
+    f32 sv = fmodf(v * 5.0f, 1.0f);
+    if (u > 0.12f && u < 0.88f && sv > 0.30f && sv < 0.70f) {
+        f32 w = 0.46f + 0.06f * fbm(u, v, 8, 2, 811u) + grain(x, y, 813u) * 0.04f;
+        col = Vec3(w * 0.95f, w * 0.92f, w * 0.88f);
+        if (sv < 0.33f || sv > 0.67f) col = col * 0.75f;
+    }
+    // Rust-brown stain where the rails run (u 0.28 and 0.72).
+    f32 stain = Max(1.0f - fabsf(u - 0.28f) * 14.0f, 1.0f - fabsf(u - 0.72f) * 14.0f);
+    if (stain > 0.0f) col = lerp(col, col * Vec3(0.85f, 0.70f, 0.55f), stain * 0.5f);
+    return col;
+}
+
+Vec3 concrete(i32 x, i32 y, f32 u, f32 v) {
+    f32 l = 0.80f + (fbm(u, v, 4, 4, 901u) - 0.5f) * 0.10f + grain(x, y, 907u) * 0.05f;
+    f32 stain = smoothstep(0.62f, 0.80f, fbm(u, v * 0.5f, 3, 3, 911u));
+    l *= 1.0f - stain * 0.10f;
+    if (hashf((u32)x, (u32)y, 919u) > 0.994f) l *= 0.75f;  // pores
+    return Vec3(l, l * 0.99f, l * 0.97f);
+}
+
 i32 default_size(MeshMaterial m) {
     switch (m) {
         case MeshMaterial::Asphalt:
         case MeshMaterial::Grass:
         case MeshMaterial::CarDecal: return 512;
+        case MeshMaterial::Foliage:
+        case MeshMaterial::Facade:
+        case MeshMaterial::Railbed:
+        case MeshMaterial::Concrete: return 256;
+        case MeshMaterial::Cladding:
+        case MeshMaterial::Roof: return 128;
         case MeshMaterial::Gravel:
         case MeshMaterial::Dirt:
         case MeshMaterial::Kerb:
@@ -424,6 +528,7 @@ i32 default_size(MeshMaterial m) {
         case MeshMaterial::CarSuit: return 128;
         case MeshMaterial::CarGlass:
         case MeshMaterial::CarChrome: return 32;
+        case MeshMaterial::Terrain:  // unused: the renderer binds the ground textures instead
         case MeshMaterial::Plain:
         case MeshMaterial::Count: break;
     }
@@ -445,10 +550,17 @@ f32 metres_per_repeat(MeshMaterial m) {
         case MeshMaterial::CarCarbon: return 0.16f;
         case MeshMaterial::CarSuit: return 0.25f;
         case MeshMaterial::CarLight: return 0.1f;
+        case MeshMaterial::Foliage: return 2.5f;
+        case MeshMaterial::Facade: return 3.5f;   // one bay; one floor is about 3.2 m
+        case MeshMaterial::Cladding: return 2.0f;
+        case MeshMaterial::Roof: return 3.0f;
+        case MeshMaterial::Railbed: return 3.0f;  // along; across = the bed's width (3.2 m)
+        case MeshMaterial::Concrete: return 4.0f;
         case MeshMaterial::CarGlass:
         case MeshMaterial::CarChrome:
         case MeshMaterial::CarRubber:
         case MeshMaterial::CarDecal:
+        case MeshMaterial::Terrain:
         case MeshMaterial::Plain:
         case MeshMaterial::Count: break;
     }
@@ -487,7 +599,14 @@ void generate(MeshMaterial m, i32 size, Image* out) {
                 case MeshMaterial::CarRubber: c = car_rubber(x, y, u, v); break;
                 case MeshMaterial::CarLight: c = car_light(x, y, u, v); break;
                 case MeshMaterial::CarSuit: c = car_suit(x, y, u, v); break;
+                case MeshMaterial::Foliage: c = foliage(x, y, u, v); break;
+                case MeshMaterial::Facade: c = facade(x, y, u, v, &a); break;
+                case MeshMaterial::Cladding: c = cladding(x, y, u, v); break;
+                case MeshMaterial::Roof: c = roof_tiles(x, y, u, v); break;
+                case MeshMaterial::Railbed: c = railbed(x, y, u, v); break;
+                case MeshMaterial::Concrete: c = concrete(x, y, u, v); break;
                 case MeshMaterial::Plain:
+                case MeshMaterial::Terrain:
                 case MeshMaterial::CarDecal:
                 case MeshMaterial::Count: break;
             }

@@ -39,6 +39,7 @@ struct TrackDoc {
     f32 smoothing = 0.35f;     // 0..1
     u8 generator = 0;          // 0 = drawn by hand, else (u8)TrackGenerator + 1; information only
     u32 seed = 0;
+    u8 terrain = 0;            // TerrainStyle (terrain.h): 0 = rolling hills (seeded by `seed`), 1 = flat
 };
 
 inline bool track_closed(const TrackDoc& d) { return d.kind != TrackKind::Rally; }
@@ -104,12 +105,12 @@ bool track_from_stroke(const Vec2* pts, u32 n, TrackKind kind, Array<Vec2>* ctrl
 void track_reverse(TrackDoc* doc);
 
 // Files (.drawit, JSON): {"format":"drawit-track","version":1,"name","kind":"circuit|kart|rally",
-// "length","width","smoothing","generator","seed","points":[[x,y],...]}. Numbers use the shortest
-// exact text, so save + load gives an equal document.
+// "length","width","smoothing","generator","seed","terrain":"hills|flat" (optional, default hills),
+// "points":[[x,y],...]}. Numbers use the shortest exact text, so save + load gives an equal document.
 void track_to_json(const TrackDoc& doc, StrBuf* out);
 bool track_from_json(Str text, TrackDoc* doc);
 
-// Share codes "DRT1-...". Values are quantized (length to 1 m, width to 0.1 m, smoothing to 1/100,
+// Share codes "DRT1-...". A flat terrain adds one trailing byte (hilly tracks keep the old codes). Values are quantized (length to 1 m, width to 0.1 m, smoothing to 1/100,
 // points to 0.1 m as delta svarints), so a decoded document re-encodes to exactly the same code.
 void track_to_share_code(const TrackDoc& doc, StrBuf* out);
 bool track_from_share_code(Str code, TrackDoc* doc);

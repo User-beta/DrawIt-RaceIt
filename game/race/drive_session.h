@@ -7,6 +7,7 @@
 // same track, settings and inputs always give bit-identical car states in the same build.
 #pragma once
 
+#include "../track/circuit_detail.h"
 #include "../track/track_world.h"
 #include "../vehicle/car.h"
 #include "ghost.h"
@@ -22,12 +23,17 @@ struct DriveTrack {
     CarClass car = CarClass::Formula;
     u32 hash = 0;          // ghost / save key: ghost_track_hash(doc) unless the caller sets another
     bool built = false;
+    // Real circuits: the detail file (terrain heights and land use; scenery) and the distances along the
+    // circuit's layout line (layout point count + 1, the detail heights belong to those points). Fill
+    // both before drive_track_build; leave detail.valid false for drawn tracks.
+    CircuitDetail detail;
+    Array<f32> layout_cum;
 };
 
 // Circuit -> Formula, Kart -> Kart, Rally -> Rally.
 CarClass drive_car_for(TrackKind kind);
-// Builds shape and world from the document (copied). False if the document cannot be built into a
-// drivable track (too few points, too many crossings).
+// Builds shape and world from the document (copied), with the land of out->detail when it is valid.
+// False if the document cannot be built into a drivable track (too few points, too many crossings).
 bool drive_track_build(const TrackDoc& doc, DriveTrack* out);
 
 enum class DrivePhase : u8 { Countdown, Running, Finished };

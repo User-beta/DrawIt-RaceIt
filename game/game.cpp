@@ -186,6 +186,12 @@ bool game_init(const AppArgs& args) {
     }
     else if (str_eq(screen, "editor")) {
         editor_open_generated(args.value("--generator"), (u32)atoi(StrBuf(args.value("--seed", "1")).c_str()));
+        if (args.has("--track-file")) {
+            StrBuf text;
+            TrackDoc doc;
+            if (!plat::file_read_text(args.value("--track-file"), &text) || !track_from_json(text.str(), &doc)) return false;
+            editor_open_doc(doc);
+        }
         go_to(ScreenId::Editor);
     }
     else if (str_eq(screen, "scene3d")) {

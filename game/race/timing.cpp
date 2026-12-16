@@ -153,10 +153,8 @@ void lap_timer_update(LapTimer* t, u32 tick, const TrackPos& pos, f32 car_half_w
     t->has_last_s = true;
 
     if (t->state != LapState::Running) return;
-    if (t->off_ticks > TIMING_OFF_TICKS && t->lap_valid) {
-        t->lap_valid = false;
-        t->events |= LAP_EVENT_INVALIDATED;
-    }
+    // Track limits never invalidate a lap (user, 2026-12-12): going off is punished by the car physics
+    // instead (off the road the car is held to 60 km/h). off_ticks is still counted for the HUD and tests.
     t->current_ms = ticks_to_ms(tick) - ticks_to_ms(t->lap_start_tick);
 
     // Delta marks and the live delta (only while the car is where its lap progress says it is).

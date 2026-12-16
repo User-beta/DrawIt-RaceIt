@@ -16,10 +16,11 @@ cbuffer Frame : register(b0) {
     float4 sky_horizon;     // rgb, intensity applied
     float4 ambient_sky;     // rgb, intensity applied
     float4 ambient_ground;  // rgb, intensity applied
-    float4 fog;             // x density per metre, y exposure, z shadow strength
+    float4 fog;             // x density per metre, y exposure, z shadow strength, w height falloff (1/m)
     float4 cascade_far;     // xyz view depth where each cascade ends, w = where shadows end
-    float4 cascade_texel;   // xyz world size of one shadow texel per cascade
+    float4 cascade_texel;   // xyz world size of one shadow texel per cascade, w = time in seconds (water)
     float4 shadow_params;   // x cascade count, y 1 / shadow map size, z 1 / cascade count (atlas)
+    float4 canopy;          // x where the woods' canopy starts to rise, y where it is full, z height (m)
 };
 
 cbuffer Draw : register(b1) {
@@ -29,19 +30,26 @@ cbuffer Draw : register(b1) {
     float4 material;        // x specular, y gloss exponent, z sky reflection, w large-scale variation
     float4 uv_params;       // x > 0: texture coordinates from world XZ times x (ground plane)
     float4 surface;         // x clear coat, y metallic flakes, z emission, w metalness
-    float4 surface2;        // x opacity (see-through materials), y texture alpha as a specular mask
+    float4 surface2;        // x opacity (see-through materials), y texture alpha as a specular mask,
+                            // z 1 = terrain: uv_params = 1 / repeat (m) of grass, dirt, gravel, asphalt,
+                            // w depth pull: metres towards the camera per metre of distance (draped meshes)
 };
 
 Texture2D albedo_tex : register(t0);
 SamplerState albedo_samp : register(s0);
 Texture2D shadow_tex : register(t1);
 SamplerComparisonState shadow_samp : register(s1);
+// Terrain only: the other ground textures (grass is albedo_tex).
+Texture2D dirt_tex : register(t2);
+Texture2D gravel_tex : register(t3);
+Texture2D asphalt_tex : register(t4);
 
 struct VSIn {
     float3 pos : POSITION;
     float3 normal : NORMAL;
     float2 uv : TEXCOORD0;
     float4 color : COLOR0;
+    float4 blend : COLOR1;  // terrain: weights of dirt, gravel, asphalt, water
 };
 
 struct PSIn {
@@ -50,6 +58,7 @@ struct PSIn {
     float3 normal : TEXCOORD1;
     float2 uv : TEXCOORD2;
     float4 color : COLOR0;  // rgb linear vertex colour x tint, a = ambient occlusion
+    float4 blend : COLOR1;
 };
 
 float3 sky_color(float3 d, bool with_sun) {
@@ -64,15 +73,15 @@ float3 sky_color(float3 d, bool with_sun) {
     return c;
 }
 
-PSIn vs_main(VSIn i) {
-    PSIn o;
-    float4 wp = mul(model, float4(i.pos, 1.0));
-    o.pos = mul(view_proj, wp);
-    o.world = wp.xyz;
-    o.normal = mul((float3x3)normal_mat, i.normal);
-    o.uv = i.uv;
-    o.color = float4(pow(abs(i.color.rgb), 2.2) * tint.rgb, i.color.a);
-    return o;
+// Draped meshes (roads on the terrain): pulled a little towards the camera so the coarser far terrain
+// patches do not cover them.
+float4 pull(float4 wp) {
+    if (surface2.w > 0.0) {
+        float3 tc = camera_pos.xyz - wp.xyz;
+        float d = length(tc);
+        wp.xyz += tc / max(d, 1e-3) * min(d * 0.5, 0.03 + d * surface2.w);
+    }
+    return wp;
 }
 
 // Cheap value noise for large-scale variation on ground materials (breaks up texture repeats).
@@ -87,6 +96,58 @@ float vnoise(float2 p) {
     f = f * f * (3.0 - 2.0 * f);
     float a = hash2(i), b = hash2(i + float2(1, 0)), c = hash2(i + float2(0, 1)), d = hash2(i + float2(1, 1));
     return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+PSIn vs_main(VSIn i) {
+    PSIn o;
+    float4 wp = pull(mul(model, float4(i.pos, 1.0)));
+    o.uv = i.uv;
+    if (surface2.z > 0.5) {
+        // Terrain: far woods rise into a canopy where the instanced trees end (u = share of woods,
+        // v = share of needle trees). The pixel shader gets (risen share, needle share).
+        float rise = 0.0;
+        if (canopy.z > 0.0 && i.uv.x > 0.0) {
+            float d = length(wp.xz - camera_pos.xz);
+            rise = smoothstep(canopy.x, canopy.y, d) * saturate(i.uv.x * 1.6 - 0.3);
+            wp.y += rise * canopy.z * (0.7 + 0.6 * vnoise(wp.xz * 0.043));
+        }
+        o.uv = float2(rise, i.uv.y);
+    }
+    o.pos = mul(view_proj, wp);
+    o.world = wp.xyz;
+    o.normal = mul((float3x3)normal_mat, i.normal);
+    o.color = float4(pow(abs(i.color.rgb), 2.2) * tint.rgb, i.color.a);
+    o.blend = i.blend;
+    return o;
+}
+
+// Instanced meshes (trees): one record per copy, see render3d::Instance.
+struct VSInstIn {
+    float3 pos : POSITION;
+    float3 normal : NORMAL;
+    float2 uv : TEXCOORD0;
+    float4 color : COLOR0;
+    float4 blend : COLOR1;   // r = 1 where the instance colour applies
+    float4 ipos : TEXCOORD1; // xyz position, w yaw
+    float2 iscale : TEXCOORD2; // x width (x and z), y height
+    float4 icolor : COLOR2;
+};
+
+PSIn vs_inst(VSInstIn i) {
+    PSIn o;
+    float sn, cs;
+    sincos(i.ipos.w, sn, cs);
+    float3 p = float3(i.pos.x * i.iscale.x, i.pos.y * i.iscale.y, i.pos.z * i.iscale.x);
+    float3 wp = float3(cs * p.x + sn * p.z, p.y, -sn * p.x + cs * p.z) + i.ipos.xyz;
+    float3 n = float3(i.normal.x / i.iscale.x, i.normal.y / i.iscale.y, i.normal.z / i.iscale.x);
+    o.normal = normalize(float3(cs * n.x + sn * n.z, n.y, -sn * n.x + cs * n.z));
+    o.pos = mul(view_proj, float4(wp, 1.0));
+    o.world = wp;
+    o.uv = i.uv;
+    float3 ic = lerp(float3(1, 1, 1), pow(abs(i.icolor.rgb), 2.2), i.blend.r);
+    o.color = float4(pow(abs(i.color.rgb), 2.2) * ic * tint.rgb, i.color.a);
+    o.blend = float4(0, 0, 0, 0);
+    return o;
 }
 
 float shadow_factor(float3 wp, float3 n, float view_depth) {
@@ -146,7 +207,27 @@ float4 ps_main(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
         float2 uv2 = float2(uv.x * 0.80 - uv.y * 0.60, uv.x * 0.60 + uv.y * 0.80) * 0.237 + 0.31;
         base = lerp(base, albedo_tex.Sample(albedo_samp, uv2).rgb, 0.45);
     }
+    bool terrain = surface2.z > 0.5;
+    if (terrain) {
+        // Land use: grass (above), dirt, gravel and asphalt mixed by the vertex weights.
+        float2 wp = i.world.xz;
+        float2 rot = float2(wp.x * 0.80 - wp.y * 0.60, wp.x * 0.60 + wp.y * 0.80) * 0.31;
+        float4 b = i.blend;
+        float3 d = lerp(dirt_tex.Sample(albedo_samp, wp * uv_params.y).rgb, dirt_tex.Sample(albedo_samp, rot * uv_params.y).rgb, 0.4);
+        float3 gv = gravel_tex.Sample(albedo_samp, wp * uv_params.z).rgb;
+        float3 a = lerp(asphalt_tex.Sample(albedo_samp, wp * uv_params.w).rgb, asphalt_tex.Sample(albedo_samp, rot * uv_params.w).rgb, 0.5);
+        float wg = saturate(1.0 - b.r - b.g - b.b);
+        base = base * wg + d * b.r + gv * b.g + a * b.b;
+    }
     base *= i.color.rgb;
+    if (terrain && i.uv.x > 0.0) {
+        // The canopy of far woods: dark crowns with lighter tops and gaps between them; needle trees
+        // darker and bluer than broad leaves.
+        float m = vnoise(i.world.xz * 0.085) * 0.55 + vnoise(i.world.xz * 0.29 + 5.0) * 0.45;
+        float3 broad = float3(0.075, 0.140, 0.030), needle = float3(0.030, 0.062, 0.026);
+        float3 crown = lerp(broad, needle, i.uv.y) * (0.55 + 0.9 * m);
+        base = lerp(base, crown, saturate(i.uv.x * 1.25));
+    }
     float ao = i.color.a;
     if (material.w > 0.0) {
         float m = vnoise(i.world.xz * 0.031) * 0.65 + vnoise(i.world.xz * 0.11 + 17.0) * 0.35;
@@ -196,9 +277,30 @@ float4 ps_main(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
         env = lerp(ambient_ground.rgb * 0.6, env, saturate(r.y * 4.0 + 0.6));  // ground below the horizon
         // What is reflected is not also diffused: blend towards the reflection instead of adding.
         float k = material.z * (0.05 + 0.95 * fres) * lerp(0.4, 1.0, ao);
+        if (surface2.y > 0.0) k *= texel.a;  // only the masked part reflects (windows)
         col = lerp(col, env * lerp(0.6, 1.0, sh), k);
     }
     col += base * surface.z;
+
+    if (terrain && i.blend.a > 0.0) {
+        // Water: dark, a sky reflection that grows towards grazing angles, a sun glint.
+        // Gentle waves: two layers of noise drifting in different directions.
+        float t = cascade_texel.w;
+        float2 w1 = i.world.xz * 0.35 + float2(t * 0.21, t * 0.13);
+        float2 w2 = i.world.xz * 0.9 - float2(t * 0.17, -t * 0.29);
+        float3 wn = normalize(float3(0.0, 1.0, 0.0) +
+                              float3(vnoise(w1) - 0.5, 0.0, vnoise(w1 + 9.0) - 0.5) * 0.07 +
+                              float3(vnoise(w2 + 3.0) - 0.5, 0.0, vnoise(w2 + 21.0) - 0.5) * 0.04);
+        float wv = saturate(dot(wn, v));
+        float fres = 0.02 + 0.98 * pow(1.0 - wv, 5.0);
+        float3 wr = reflect(-v, wn);
+        float3 env = sky_color(normalize(float3(wr.x, max(wr.y, 0.02), wr.z)), false);
+        float3 deep = float3(0.010, 0.030, 0.040) * (ambient_sky.rgb * 1.6 + sun_color.rgb * 0.12 * sh);
+        float3 wcol = lerp(deep, env, saturate(fres * 0.9 + 0.08));
+        float glint = pow(saturate(dot(normalize(l + v), wn)), 300.0) * 4.0 * sh;
+        wcol += sun_color.rgb * glint;
+        col = lerp(col, wcol, i.blend.a);
+    }
 
     float alpha = tint.a;
     if (surface2.x < 1.0) {
@@ -207,7 +309,12 @@ float4 ps_main(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
         alpha *= saturate(surface2.x + fres * 0.6);
     }
 
-    float f = 1.0 - exp(-dist * fog.x);
+    // Height fog: the density falls off upwards (exp(-k h)), integrated along the view ray, so far hills
+    // and mountains stand out of a haze that is thicker in the valleys. fog.x is the density at world
+    // height 0 (the start line): a camera high above it looks through thinner air.
+    float dh = (i.world.y - camera_pos.y) * fog.w;
+    float hf = abs(dh) > 1e-3 ? (1.0 - exp(-dh)) / dh : 1.0;
+    float f = 1.0 - exp(-dist * fog.x * exp(-clamp(camera_pos.y * fog.w, -3.0, 30.0)) * hf);
     col = lerp(col, sky_color(-v, false), f);
     return float4(col, alpha);
 }

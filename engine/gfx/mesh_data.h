@@ -12,7 +12,9 @@ struct MeshVertex {
     f32 u = 0, v = 0;  // texture coordinates; textures repeat, so u/v may grow along the track
     u32 color = 0xFFFFFFFF;  // RGBA8 (byte 0 = red) tint, multiplied with the texture; alpha = ambient
                              // occlusion (255 = open, lower = less ambient light and reflection)
-    f32 pad = 0;
+    u32 blend = 0;  // Terrain only: RGBA8 texture weights (r dirt, g gravel, b asphalt, a water); the
+                    // rest is grass. Instanced meshes (render3d::draw_instanced): r = 255 where the
+                    // instance colour applies (foliage), 0 where it does not (trunks). Others leave it 0.
 };
 static_assert(sizeof(MeshVertex) == 40, "MeshVertex layout is shared with the shaders");
 
@@ -24,7 +26,18 @@ enum class MeshMaterial : u8 {
     CarCarbon /* woven carbon fibre under a clear coat */, CarMetal /* brushed / painted metal, rims */,
     CarChrome /* polished metal, mirrors, visors */, CarRubber /* tyres: see proctex.h for the layout */,
     CarLight /* glowing lens (head, tail and rain lights) */, CarDecal /* race number digits */,
-    CarSuit /* race suit fabric, seats, belts */, Count
+    CarSuit /* race suit fabric, seats, belts */,
+    Terrain /* ground: grass, dirt, gravel and asphalt textures mixed by MeshVertex::blend, tinted by the
+               vertex colour, world-planar texture coordinates; u = share of woods (their canopy rises
+               beyond Environment::canopy_near), v = share of needle trees in them */,
+    Foliage /* leaves (trees, bushes, hedges), tinted by the vertex colour */,
+    Facade /* building wall with one window per repeat (u: one bay, v: one floor, v = 0 at the floor's
+              top); glass is shiny, the wall is not */,
+    Cladding /* corrugated metal panels, ribs along v (industrial buildings, pit garages) */,
+    Roof /* roof tiles in rows along u */,
+    Railbed /* ballast with sleepers across it: u 0..1 across the bed (3.2 m), sleepers along v */,
+    Concrete /* cast concrete with faint stains (walls, stands, bridges) */,
+    Count
 };
 
 struct MeshPart {

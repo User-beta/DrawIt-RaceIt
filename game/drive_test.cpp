@@ -156,6 +156,9 @@ bool drive_test_command_line(const AppArgs& args, i32* exit_code) {
             printf("Drive test: unknown circuit\n");
             return true;
         }
+        // The real elevation, as in the game (--flat-land drives the circuit without it).
+        if (!args.has("--flat-land") && track_detail_load(track_get((u32)idx), &track.detail))
+            track.layout_cum.copy_from(track_get((u32)idx).cum);
         style = args.value("--circuit");
     } else if (args.has("--track-file")) {
         StrBuf text;
@@ -211,6 +214,14 @@ bool drive_test_command_line(const AppArgs& args, i32* exit_code) {
     StrBuf rep = str_format("track %s seed %u length %.1f class %s handling %s laps %u\n", StrBuf(style).c_str(), seed,
                             (f64)track.world.length, class_name(s.car),
                             handling == Handling::FormulaBeta ? "beta" : "standard", laps);
+    {
+        f32 lo = 1e30f, hi = -1e30f;
+        for (f32 h : track.world.height) {
+            lo = Min(lo, h);
+            hi = Max(hi, h);
+        }
+        rep.append(str_format("elevation %.1f..%.1f m, %u crossings\n", (f64)lo, (f64)hi, track.world.levels.count).str());
+    }
     // Generous limit: an average of 15 m/s plus a minute.
     u32 max_ticks = (u32)(((f32)laps * track.world.length / 15.0f + 60.0f) * (f32)TIMING_TICK_HZ);
     if (args.has("--max-seconds")) max_ticks = DRIVE_GO_TICK + seconds_to_ticks(atof(StrBuf(args.value("--max-seconds")).c_str()));

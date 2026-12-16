@@ -1,5 +1,14 @@
 # Release notes
 
+## DrawIt-RaceIt 0.1.3
+
+- Real hills: every built-in circuit now sits on its real terrain from elevation data, and the road climbs and drops like the real one (Spa about 100 m, the Nordschleife about 290 m). Drawn tracks get rolling hills (or choose Flat in the editor), and every map has distant mountains on the horizon.
+- The ground is coloured by what is really there: meadows, fields, forest floor, towns, sand and rock.
+- No more flat crossings: where a track crosses itself one part goes over on a bridge, and real roads, paths and railways cross the circuits on bridges or underpasses.
+- Going off the road no longer makes a lap invalid; instead grass and gravel hold the car to 60 km/h.
+- Work in progress: buildings, forests and other scenery are still being built and will improve in the next versions.
+- Map data (c) OpenStreetMap contributors (ODbL); elevation produced using Copernicus WorldDEM-30 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA.
+
 ## DrawIt-RaceIt 0.1.2
 
 - New: draw a track and drive it. Press Drive in the track editor (or Enter) and you are on the grid in 3D within seconds. The real-world circuits can be driven too, and Quick race puts you on a freshly generated track.
