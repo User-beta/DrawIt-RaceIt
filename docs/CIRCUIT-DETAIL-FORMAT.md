@@ -53,6 +53,7 @@ Circuits screen and in Settings > About.
 | `track` | the circuit's own features, see below |
 | `buildings`, `grandstands`, `parking`, `roads`, `railways`, `water`, `trees`, `landuse` | surroundings, see below |
 | `trimmed` | present when far-away features were dropped to keep the file small (`minor_radius_m`, `major_radius_m`, `trees_kept`) |
+| `wide` | optional: the landscape far around the track (circuits with `wide_m` in `circuits.json`), see below |
 | `notes` | remarks from the build (for example a start line tagged in OpenStreetMap that differs from the layout's) |
 
 ## `elevation`
@@ -129,9 +130,51 @@ first, then trees, water, car parks, run-off, roads, buildings.
 
 ## Size
 
-Files are kept to about 350 KB (520 KB for the Nordschleife and Le Mans), about 10 MB for all 34. When a circuit has
+Files are kept to about 350 KB (520 KB for the Nordschleife and Le Mans, plus the Nordschleife's `wide` section), about 11 MB for all 34. When a circuit has
 more, the minor far-away features (small buildings, paths and service roads, small car parks
 and land use, hedges and fences, tree rows and single trees) are kept only within
 `trimmed.minor_radius_m` of the track; everything else is kept within 1.5 km. If that is still
 too much (dense cities), buildings, car parks, land use and roads below secondary are also kept
 only within `trimmed.major_radius_m`; main roads, railways, water and woods always reach 1.5 km.
+
+## `wide` (wide surroundings)
+
+Circuits with `wide_m` in `tools/circuits/circuits.json` (the Nordschleife: 7000) also carry the
+landscape out to that distance around the track's bounding box, so that the game shows the real
+hills, woods, meadows, villages and roads to the horizon. Fetched by `fetch_detail.py` (cache files
+`<id>.wide.osm.json`, `.wide.rel.json`, `.wide.dem.json`; `--wide-only` fetches just them) and built by
+`tools/circuits/build_wide.py` (called by `build_detail.py`). It is coarser than the rest of the file:
+
+| key | contents |
+| --- | --- |
+| `area` | `[x0, y0, x1, y1]`: the rectangle covered (track bounding box plus `wide_m`, on the 60 m grid) |
+| `elevation` | `x0`, `y0`, `step` (60 m), `cols`, `rows`, `encoding: "dm-row-delta"`, `h` (as `elevation.grid`), `canopy_removed_m` |
+| `land` | `x0`, `y0`, `cell` (25 m), `cols`, `rows`, `classes`, `encoding: "rle"`, `rows_rle` |
+| `buildings` | `encoding: "rect-dm"`, `fields`, `b`, `kinds`, `kind_letters` |
+| `roads`, `railways` | lines as in the main part (`t`, `p`, `bridge`) |
+| `source` | data dates |
+
+* `elevation`: Copernicus heights relative to the start line, like `elevation.grid`, but with the
+  forest canopy taken out: the median rise of the surface model from outside to inside the woods'
+  edges (`canopy_removed_m`) is subtracted inside the woods, fading in over their first ~100 m. The
+  game uses the 30 m grid near the track and hands over to this grid over the last 600 m of the 30 m
+  grid's area.
+* `land`: one land class per 25 m cell, one string per row from the south row to the north, west to
+  east, run-length encoded (`"12M3m."` = 12 cells `M`, 3 cells `m`, 1 cell `.`). Classes: `.` unknown
+  (no land use mapped: the game fills it from the circuit's landscape preset), `g` grass, `m` meadow
+  (also parks, pitches, orchards), `f` farmland, `r` residential (also villages found from the density
+  of buildings), `i` industrial / commercial, `p` paved, `s` scrub / heath, `w` water (also rivers at
+  least 6 m wide), `k` rock / quarry, `d` sand, `N` / `B` / `M` forest of needle / broad / mixed or
+  unknown leaves. Land use is drawn largest first, then woods, then water.
+* `buildings`: every building of the map not already in the main part, as an oriented rectangle: six
+  integers per building in `b`: the centre as a difference to the previous centre (decimetres; the
+  first is absolute), the long and short side (decimetres), the long side's angle (degrees, 0..179,
+  counter-clockwise from east) and the height (decimetres; tagged or estimated as in `buildings`).
+  `kinds` has one letter per building: `h` house, `a` apartments / offices / shops, `i` industrial,
+  `f` farm, `c` church or chapel, `g` garage / shed, `k` castle / tower (Nurburg's keep). Sorted south
+  to north.
+* `roads`, `railways`: what the main part does not have: main roads (secondary and up) and railways
+  beyond its area, smaller roads beyond its trimming radius; simplified to 2.5 m; tunnels left out.
+
+The Nordschleife's file is about 1.7 MB with this section (the rest of the file stays within the
+limits above). Map data credit and licences as for the rest of the file.
