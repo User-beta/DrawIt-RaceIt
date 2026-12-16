@@ -166,7 +166,7 @@ TerrainLand preset_land(const TrackTerrain& t, Vec2 q, f32 slope, f32 track_dist
         case TerrainLandscape::ForestHills:
             // The Eifel: spruce and fir on the hills and steep valley sides, beech and oak among them,
             // meadows and fields on the gentler ground around the villages.
-            if (track_dist > 90.0f && (slope > 0.20f || n1 > 0.47f || (track_dist > 2500.0f && n1 > 0.38f))) {
+            if (track_dist > 30.0f && (slope > 0.20f || n1 > 0.47f || (track_dist > 2500.0f && n1 > 0.38f))) {
                 if (leaf) *leaf = n2 < 0.56f ? 1 : 3;
                 return TerrainLand::Forest;
             }
@@ -596,6 +596,17 @@ void build_land_raster(TrackTerrain* t, const CircuitDetail& d) {
         TerrainLand c = landuse_class(circuit_detail_type(d, d.shapes[i].type));
         if (c != TerrainLand::Count) fill_polygon(r, d, d.shapes[i], (u8)c);
     }
+    // Grass run-off under the woods: the map's run-off areas often reach behind the barriers into the
+    // woods, which stand right behind them (the scenery keeps trees off the track's own run-off strip).
+    auto runoff_class = [&](const DetailShape& s) {
+        Str sf = circuit_detail_type(d, s.sub);
+        return str_eq(sf, "gravel") || str_eq(sf, "sand")       ? TerrainLand::Gravel
+               : str_eq(sf, "asphalt") || str_eq(sf, "concrete") ? TerrainLand::Paved
+               : str_eq(sf, "dirt")                              ? TerrainLand::Farmland
+                                                                 : TerrainLand::Grass;
+    };
+    for (const DetailShape& s : d.shapes)
+        if (s.layer == DetailLayer::Runoff && runoff_class(s) == TerrainLand::Grass) fill_polygon(r, d, s, (u8)TerrainLand::Grass);
     for (const DetailShape& s : d.shapes)
         if (s.layer == DetailLayer::TreeArea) fill_polygon(r, d, s, (u8)TerrainLand::Forest);
     // Sea: the low, flat heights at sea level.
@@ -606,6 +617,27 @@ void build_land_raster(TrackTerrain* t, const CircuitDetail& d) {
                 if (grid_bicubic(*t, c) <= t->sea_h + 0.6f) t->land[(u32)(y * r.w + x)] = (u8)TerrainLand::Water;
             }
     }
+    // Castle keeps (Nurburg's) stand in a grassy clearing on their hill top, above the woods.
+    {
+        u16 castle = circuit_detail_find_type(d, "castle");
+        for (const DetailShape& s : d.shapes) {
+            if (!castle || s.layer != DetailLayer::Building || s.type != castle || s.h < 8.0f || polygon_area(d, s) > 400.0f) continue;
+            Vec2 c(0, 0);
+            for (u32 i = 0; i < s.count; i++) c += d.pts[s.first + i];
+            c = c / (f32)s.count;
+            const f32 R = 60.0f;
+            i32 x0 = Max(0, (i32)floorf((c.x - R - r.origin.x) / cell)), x1 = Min(r.w - 1, (i32)floorf((c.x + R - r.origin.x) / cell));
+            i32 y0 = Max(0, (i32)floorf((c.y - R - r.origin.y) / cell)), y1 = Min(r.h - 1, (i32)floorf((c.y + R - r.origin.y) / cell));
+            for (i32 y = y0; y <= y1; y++)
+                for (i32 x = x0; x <= x1; x++) {
+                    Vec2 q = r.origin + Vec2(((f32)x + 0.5f) * cell, ((f32)y + 0.5f) * cell);
+                    // An irregular edge, 40..64 m out.
+                    f32 an = atan2f(q.y - c.y, q.x - c.x);
+                    f32 rr = R - 9.0f + 7.0f * sinf(3.0f * an + 1.3f) + 4.0f * sinf(5.0f * an + 0.4f);
+                    if (length_sq(q - c) < rr * rr) t->land[(u32)(y * r.w + x)] = (u8)TerrainLand::Grass;
+                }
+        }
+    }
     for (const DetailShape& s : d.shapes)
         if (s.layer == DetailLayer::WaterArea) fill_polygon(r, d, s, (u8)TerrainLand::Water);
     for (const DetailShape& s : d.shapes)
@@ -614,12 +646,8 @@ void build_land_raster(TrackTerrain* t, const CircuitDetail& d) {
         if (s.layer == DetailLayer::Parking) fill_polygon(r, d, s, (u8)TerrainLand::Paved);
     for (const DetailShape& s : d.shapes) {
         if (s.layer != DetailLayer::Runoff) continue;
-        Str sf = circuit_detail_type(d, s.sub);
-        TerrainLand c = str_eq(sf, "gravel") || str_eq(sf, "sand")       ? TerrainLand::Gravel
-                        : str_eq(sf, "asphalt") || str_eq(sf, "concrete") ? TerrainLand::Paved
-                        : str_eq(sf, "dirt")                              ? TerrainLand::Farmland
-                                                                          : TerrainLand::Grass;
-        fill_polygon(r, d, s, (u8)c);
+        TerrainLand c = runoff_class(s);
+        if (c != TerrainLand::Grass) fill_polygon(r, d, s, (u8)c);
     }
     for (const DetailShape& s : d.shapes) {
         if (s.layer == DetailLayer::Road && !s.tunnel && !s.bridge) {

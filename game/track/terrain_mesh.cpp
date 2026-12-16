@@ -37,14 +37,23 @@ const LandLook& look_of(const TrackTerrain& t, TerrainLand c) {
     static const LandLook DRY_GRASS = {1.00f, 0.93f, 0.66f, 0.18f, 0.00f, 0.00f, 0.0f};
     static const LandLook DRY_SCRUB = {0.86f, 0.80f, 0.56f, 0.40f, 0.05f, 0.00f, 0.0f};
     static const LandLook NEEDLE_FLOOR = {0.46f, 0.47f, 0.36f, 0.70f, 0.00f, 0.00f, 0.0f};
+    // The Eifel in summer: deep green meadows and pastures, darker and bluer than lowland lawns.
+    static const LandLook EIFEL_GRASS = {0.74f, 0.88f, 0.62f, 0.02f, 0.00f, 0.00f, 0.0f};
+    static const LandLook EIFEL_MEADOW = {0.70f, 0.86f, 0.55f, 0.06f, 0.00f, 0.00f, 0.0f};
+    static const LandLook EIFEL_FIELD = {0.80f, 0.86f, 0.54f, 0.28f, 0.00f, 0.00f, 0.0f};
     switch (t.landscape) {
         case TerrainLandscape::ForestHills:
+            if (t.mode != TerrainMode::Real) break;
+            if (c == TerrainLand::Grass) return EIFEL_GRASS;
+            if (c == TerrainLand::Meadow) return EIFEL_MEADOW;
+            if (c == TerrainLand::Farmland) return EIFEL_FIELD;
+            if (c == TerrainLand::Forest) return NEEDLE_FLOOR;
+            break;
         case TerrainLandscape::Temperate:
             if (t.mode != TerrainMode::Real) break;
             if (c == TerrainLand::Grass) return GREEN_GRASS;
             if (c == TerrainLand::Meadow) return GREEN_MEADOW;
             if (c == TerrainLand::Farmland) return PASTURE;
-            if (c == TerrainLand::Forest && t.landscape == TerrainLandscape::ForestHills) return NEEDLE_FLOOR;
             break;
         case TerrainLandscape::Mediterranean:
             if (c == TerrainLand::Grass) return DRY_GRASS;
@@ -74,15 +83,24 @@ u8 to_u8(f32 v) { return (u8)(saturate(v) * 255.0f + 0.5f); }
 // forest (optional): the share of woods around q (0..1), for the canopy of far woods.
 void land_look(const TrackTerrain& t, Vec2 q, f32 r, f32 ny, u32* color, u32* blend, f32* forest = nullptr) {
     Look lk;
-    f32 fo = 0;
+    f32 fo = 0, fa = 0;
     for (i32 j = -1; j <= 1; j++)
         for (i32 i = -1; i <= 1; i++) {
             f32 k = (i == 0 && j == 0) ? 0.2f : 0.1f;
             TerrainLand c = terrain_land(t, q + Vec2((f32)i * r, (f32)j * r));
             lk.add(look_of(t, c), k);
             if (c == TerrainLand::Forest) fo += k;
+            if (c == TerrainLand::Farmland) fa += k;
         }
     if (forest) *forest = fo;
+    if (fa > 0.0f && t.landscape == TerrainLandscape::ForestHills && t.mode == TerrainMode::Real) {
+        // A patchwork of fields: some ripening grain (straw yellow) among the green crops and pastures.
+        f32 k = smoothstep(0.56f, 0.66f, terrain_noise(t.seed ^ 0x51e1du, q * (1.0f / 150.0f))) * fa;
+        lk.r += 0.20f * k;
+        lk.g += 0.05f * k;
+        lk.b += 0.02f * k;
+        lk.dirt += 0.10f * k;
+    }
     f32 rock = smoothstep(0.80f, 0.62f, ny) * (1.0f - lk.water);
     if (rock > 0.0f) {
         Look mixed;
@@ -115,13 +133,20 @@ void canopy_uv(const TrackTerrain& t, Vec2 q, f32 forest, f32* u, f32* v) {
     u8 leaf = terrain_leaf(t, q);
     if (leaf == 1) *v = 0.92f;
     else if (leaf == 2) *v = 0.08f;
-    else if (leaf == 3) *v = 0.55f;
+    else if (leaf == 3) *v = t.landscape == TerrainLandscape::ForestHills ? 0.72f : 0.55f;
     else *v = t.landscape == TerrainLandscape::ForestHills ? 0.7f : t.landscape == TerrainLandscape::Mediterranean ? 0.6f : 0.3f;
 }
 
 }  // namespace
 
 void terrain_vertex_look(const TrackTerrain& t, Vec2 q, f32 ny, u32* color, u32* blend) { land_look(t, q, 2.0f, ny, color, blend); }
+
+u32 terrain_grass_color(const TrackTerrain& t) {
+    // Only the landscapes whose grass differs from the plain texture (the rest keep white).
+    if (t.mode != TerrainMode::Real || t.landscape != TerrainLandscape::ForestHills) return 0xFFFFFFFFu;
+    const LandLook& l = look_of(t, TerrainLand::Grass);
+    return rgb(to_u8(l.r), to_u8(l.g), to_u8(l.b));
+}
 
 void terrain_layout(const TrackTerrain& t, TerrainLayout* out) {
     Vec2 size = t.area_max - t.area_min;

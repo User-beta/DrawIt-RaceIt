@@ -126,9 +126,11 @@ struct Drive {
     i32 arg_handling = -1;
     // --view level:<k> | struct:<k> | s:<metres>: a fixed camera looking at a crossing of the track with
     // itself, a structure (track_structures.h) or a point of the lap, from --view-yaw / --view-pitch
-    // (degrees) and --view-dist (metres); render-test screenshots of the maps.
-    i32 view_kind = 0;  // 0 none, 1 level crossing, 2 structure, 3 lap distance
+    // (degrees) and --view-dist (metres); render-test screenshots of the maps. --view xy:<x>,<y> looks at
+    // a point of the map (track space, metres; yaw 0 = north). The camera never goes under the ground.
+    i32 view_kind = 0;  // 0 none, 1 level crossing, 2 structure, 3 lap distance, 4 map point
     f32 view_value = 0, view_yaw = 30, view_pitch = 25, view_dist = 60;
+    Vec2 view_xy;
 };
 
 Drive g;
@@ -492,12 +494,18 @@ void view_camera(render3d::Camera* cam) {
         right = cross(fwd, Vec3(0, 1, 0));
     } else if (g.view_kind == 3) {
         track_frame(w, g.view_value, &target, &fwd, &right);
+    } else if (g.view_kind == 4) {
+        target = track_to_world(g.view_xy);
+        target.y = terrain_height(w.terrain, g.view_xy) + 2.0f;
+        fwd = normalize(track_dir_to_world(Vec2(0, 1)));
+        right = cross(fwd, Vec3(0, 1, 0));
     }
     // Yaw 0 looks along the track's direction there (structures: along their line); positive turns the
     // camera to the right of it.
     f32 yaw = g.view_yaw * DEG_TO_RAD, pitch = g.view_pitch * DEG_TO_RAD;
     Vec3 look = (fwd * cosf(yaw) + right * sinf(yaw)) * cosf(pitch) - Vec3(0, sinf(pitch), 0);
     cam->position = target - look * g.view_dist;
+    cam->position.y = Max(cam->position.y, terrain_height(w.terrain, world_to_track(cam->position)) + 1.5f);
     cam->forward = look;
     cam->fov_y = 55.0f * DEG_TO_RAD;
 }
@@ -1064,6 +1072,13 @@ void drive_apply_args(const AppArgs& args) {
         if (str_starts_with(v, "level:")) g.view_kind = 1, num = str_copy(Str(v.ptr + 6, v.len - 6));
         else if (str_starts_with(v, "struct:")) g.view_kind = 2, num = str_copy(Str(v.ptr + 7, v.len - 7));
         else if (str_starts_with(v, "s:")) g.view_kind = 3, num = str_copy(Str(v.ptr + 2, v.len - 2));
+        else if (str_starts_with(v, "xy:")) {
+            g.view_kind = 4;
+            StrBuf xy = str_copy(Str(v.ptr + 3, v.len - 3));
+            f32 x = 0, y = 0;
+            sscanf(xy.c_str(), "%f,%f", &x, &y);
+            g.view_xy = Vec2(x, y);
+        }
         g.view_value = (f32)atof(num.c_str());
         if (args.has("--view-yaw")) g.view_yaw = (f32)atof(StrBuf(args.value("--view-yaw")).c_str());
         if (args.has("--view-pitch")) g.view_pitch = (f32)atof(StrBuf(args.value("--view-pitch")).c_str());

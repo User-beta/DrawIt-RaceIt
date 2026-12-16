@@ -2,6 +2,7 @@
 #include "track_mesh.h"
 
 #include "track_structures.h"
+#include "terrain_mesh.h"
 
 namespace {
 
@@ -281,6 +282,7 @@ void planar_uv(EdgeVert* e) {
 void build_grass(const TrackWorld& w, MeshPart* part) {
     f32 hw = w.half_width;
     f32 ka = hw + TRACK_KERB_W;
+    u32 tint = terrain_grass_color(w.terrain);  // as the land beside it
     for (int sd = 0; sd < 2; sd++) {
         // Flat under the kerb (from under the road edge), then sloping to the outer edge height.
         strip(part, w, [&](u32 i, f32, EdgeVert* a, EdgeVert* b) {
@@ -291,6 +293,7 @@ void build_grass(const TrackWorld& w, MeshPart* part) {
             a->pos = side_pos(w, i, sd, hw - 0.3f, w.height[i] + GRASS_Y);
             b->pos = side_pos(w, i, sd, e1, h1 + GRASS_Y);
             a->normal = b->normal = road_normal(w, i);
+            a->color = b->color = tint;
             planar_uv(a);
             planar_uv(b);
             return true;
@@ -301,6 +304,7 @@ void build_grass(const TrackWorld& w, MeshPart* part) {
             a->pos = side_pos(w, i, sd, ka, w.height[i] + GRASS_Y);
             b->pos = side_pos(w, i, sd, t.outer, t.edge_h + GRASS_Y);
             a->normal = b->normal = strip_normal(w, i, sd, ka, w.height[i], t.outer, t.edge_h);
+            a->color = b->color = tint;
             planar_uv(a);
             planar_uv(b);
             return true;

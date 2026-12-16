@@ -27,6 +27,10 @@ constexpr u32 DARK = rgba(52, 54, 58);
 constexpr u32 TRUNK = rgba(92, 74, 58);
 
 Vec3 at(Vec2 q, f32 y) { return Vec3(q.x, y, -q.y); }
+u32 scale_rgb(u32 c, f32 k) {
+    auto ch = [&](u32 sh) { return (u32)Clamp((f32)((c >> sh) & 255u) * k, 0.0f, 255.0f) << sh; };
+    return ch(0) | ch(8) | ch(16) | (c & 0xFF000000u);
+}
 
 u32 vert(MeshPart* p, Vec3 pos, Vec3 n, f32 u, f32 v, u32 color, u32 blend = 0) {
     MeshVertex& m = p->verts.push();
@@ -207,6 +211,81 @@ void pitched_roof(MeshData* md, const SceneryBuilding& b, const Vec2* fp, u32 ha
     }
 }
 
+// A round stone keep (octagon) with battlements: Nurburg's castle and other towers of the map.
+void build_keep(MeshData* md, const Scenery& s, const SceneryBuilding& b) {
+    MeshPart* p = md->part(MeshMaterial::Concrete);
+    const int SIDES = 10;
+    f32 r = Max(2.0f, b.radius * 0.78f);
+    Vec2 c = b.center;
+    Vec2 ring[SIDES];
+    for (int i = 0; i < SIDES; i++) {
+        f32 a = (f32)i * (6.2831853f / (f32)SIDES);
+        ring[i] = c + Vec2(cosf(a), sinf(a)) * r;
+    }
+    u32 dark = scale_rgb(b.wall, 0.82f);
+    for (int i = 0; i < SIDES; i++) {
+        Vec2 a = ring[i], e = ring[(i + 1) % SIDES];
+        Vec2 o = right_of(normalize(e - a));
+        quad(p, at(a, b.base), at(e, b.base), at(e, b.eave), at(a, b.eave), at(o, 0), (i & 1) ? b.wall : dark, 3.0f);
+        // A merlon on every other side.
+        if (i & 1) {
+            Vec2 a2 = lerp(a, e, 0.15f), e2 = lerp(a, e, 0.85f);
+            Vec2 in = -o * 0.7f;
+            Vec2 fp[4] = {a2, e2, e2 + in, a2 + in};
+            prism(p, fp, b.eave - 0.05f, b.eave + 1.3f, b.wall, 2.0f);
+        } else {
+            Vec2 in = -o * 0.7f;
+            Vec2 fp[4] = {a, e, e + in, a + in};
+            prism(p, fp, b.eave - 0.05f, b.eave + 0.45f, dark, 2.0f);
+        }
+    }
+    flat_roof(p, ring, SIDES, b.eave + 0.2f, scale_rgb(b.wall, 0.7f));
+    // The curtain wall around the courtyard, following the ground, with a gate gap.
+    const int WALL = 18;
+    f32 wr = scenery_keep_wall_radius(b);
+    const TrackTerrain& t = s.world->terrain;
+    for (int i = 0; i < WALL; i++) {
+        if (i == 0) continue;  // the gate
+        f32 a0 = (f32)i * (6.2831853f / (f32)WALL), a1 = (f32)(i + 1) * (6.2831853f / (f32)WALL);
+        Vec2 q0 = c + Vec2(cosf(a0), sinf(a0)) * wr, q1 = c + Vec2(cosf(a1), sinf(a1)) * wr;
+        f32 y0 = terrain_height(t, q0), y1 = terrain_height(t, q1);
+        beam(p, q0, q1, y0, y1, 0.8f, -0.8f, 3.6f + 0.8f * (f32)((i * 7) % 3), (i & 1) ? b.wall : dark, true, 3.0f);
+    }
+}
+
+// The church tower: a square shaft at one end of the nave, belfry openings and a slate spire.
+void build_church_tower(MeshData* md, const Scenery& s, const SceneryBuilding& b) {
+    Vec2 u = b.ridge_dir, v = perp(u);
+    f32 h = b.tower * 0.5f;
+    Vec2 c = b.tower_c;
+    Vec2 fp[4] = {c - u * h - v * h, c + u * h - v * h, c + u * h + v * h, c - u * h + v * h};
+    f32 top = b.eave + b.ridge + Max(4.0f, b.tower * 1.1f);
+    MeshPart* w = md->part(MeshMaterial::Concrete);
+    prism(w, fp, b.base, top, b.wall, 4.0f, false);
+    // Dark belfry openings on each side, just under the spire.
+    MeshPart* pd = md->part(MeshMaterial::Plain);
+    for (int i = 0; i < 4; i++) {
+        Vec2 a = fp[i], e = fp[(i + 1) % 4];
+        Vec2 o = right_of(normalize(e - a)) * 0.05f;
+        Vec2 a2 = lerp(a, e, 0.35f) + o, e2 = lerp(a, e, 0.65f) + o;
+        quad(pd, at(a2, top - 3.2f), at(e2, top - 3.2f), at(e2, top - 1.2f), at(a2, top - 1.2f), at(o, 0), rgba(36, 34, 32));
+    }
+    // The spire: a pyramid (signed as a steep roof).
+    MeshPart* r = md->part(MeshMaterial::Roof);
+    f32 spire = b.tower * 2.4f;
+    Vec3 apex = at(c, top + spire);
+    for (int i = 0; i < 4; i++) {
+        Vec2 a = fp[i] + (fp[i] - c) * 0.08f, e = fp[(i + 1) % 4] + (fp[(i + 1) % 4] - c) * 0.08f;
+        Vec2 o = right_of(normalize(e - a));
+        Vec3 out = normalize(at(o, 0) + UP * 0.35f);
+        u32 i0 = vert(r, at(a, top), out, 0, 2.5f, b.roof);
+        u32 i1 = vert(r, at(e, top), out, b.tower / 3.0f, 2.5f, b.roof);
+        u32 i2 = vert(r, apex, out, b.tower / 6.0f, 0, b.roof);
+        tri_facing(r, i0, i1, i2, out);
+    }
+    (void)s;
+}
+
 void build_building(MeshData* md, const Scenery& s, const SceneryBuilding& b, u32 index) {
     const Vec2* fp = &s.pts[b.first];
     u32 n = b.count;
@@ -220,6 +299,11 @@ void build_building(MeshData* md, const Scenery& s, const SceneryBuilding& b, u3
         for (u32 i = 0; i < n; i++) post(c, fp[i], 0.15f, b.base, b.eave - 0.1f, rgba(160, 160, 158));
         return;
     }
+    if (b.style == BuildingStyle::Tower) {
+        build_keep(md, s, b);
+        return;
+    }
+    if (b.style == BuildingStyle::Church) wm = MeshMaterial::Concrete;
     MeshPart* wp = md->part(wm);
     f32 perim = 0;
     f32 tex_u = wm == MeshMaterial::Facade ? b.bay : wm == MeshMaterial::Cladding ? 2.0f : 4.0f;
@@ -258,6 +342,7 @@ void build_building(MeshData* md, const Scenery& s, const SceneryBuilding& b, u3
             }
         }
     }
+    if (b.style == BuildingStyle::Church && b.tower > 0.0f) build_church_tower(md, s, b);
     // Garages: roller doors and a team board above them.
     if (b.style == BuildingStyle::Garage && b.door_edge >= 0 && (u32)b.door_edge < n) {
         Vec2 a = fp[b.door_edge], c = fp[(b.door_edge + 1) % n];

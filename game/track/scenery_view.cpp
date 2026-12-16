@@ -17,7 +17,7 @@ struct Ranges {
 
 Ranges ranges_for(SceneryDensity d) {
     switch (d) {
-        case SceneryDensity::High: return {2600.0f, 650.0f, 1400.0f, 1500.0f, 240.0f};
+        case SceneryDensity::High: return {2600.0f, 650.0f, 1400.0f, 1000.0f, 240.0f};
         case SceneryDensity::Medium: return {1800.0f, 450.0f, 1000.0f, 1000.0f, 160.0f};
         default: return {1100.0f, 280.0f, 700.0f, 600.0f, 100.0f};
     }
