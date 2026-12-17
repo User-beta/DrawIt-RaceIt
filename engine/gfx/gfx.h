@@ -18,7 +18,8 @@ inline bool valid(Pipeline p) { return p.id != 0; }
 enum class BufferType : u8 { Vertex, Index16, Index32, Constant };
 enum class Usage : u8 { Immutable, Dynamic };
 
-enum class Format : u8 { R8, RGBA8, RGBA8_SRGB, RGBA16F, R32F, Depth32F };
+// RG11B10F: packed unsigned floats without alpha (HDR colour at half the size of RGBA16F).
+enum class Format : u8 { R8, RGBA8, RGBA8_SRGB, RGBA16F, R32F, Depth32F, RG11B10F };
 
 struct TextureDesc {
     i32 width = 1, height = 1;
@@ -109,6 +110,24 @@ void resolve(Texture msaa_source, Texture target);
 i32 msaa_supported(Format color, Format depth, i32 wanted);
 
 Stats stats();  // counters of the previous frame
+
+// ---- GPU timing (timestamp queries). The platform writes mark 0 when a frame starts and
+// GPU_MARK_END when it is presented; render3d writes the marks in between. Results arrive a few
+// frames late; gpu_times reads the latest finished frame: ms[i] = milliseconds from the previous
+// written mark to mark i (0 when mark i was not written). Off until enabled (costs a little).
+enum GpuMark : u32 {
+    GPU_MARK_START = 0,
+    GPU_MARK_SHADOW,       // end of the shadow maps
+    GPU_MARK_OPAQUE,       // end of the opaque scene
+    GPU_MARK_SKY,
+    GPU_MARK_TRANSPARENT,
+    GPU_MARK_POST,         // end of tonemapping into the back buffer
+    GPU_MARK_END,          // end of the frame (2D interface included)
+    GPU_MARK_COUNT
+};
+void gpu_timing_enable(bool on);
+void gpu_mark(GpuMark m);
+bool gpu_times(f64 ms[GPU_MARK_COUNT]);
 // Copies the back buffer into RGBA8 pixels (for tests and screenshots).
 bool read_backbuffer(Array<u8>* rgba, i32* width, i32* height);
 // Re-compiles shaders whose files changed (development builds).

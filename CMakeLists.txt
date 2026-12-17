@@ -86,6 +86,7 @@ add_library(drawit_engine STATIC
     engine/input/input.cpp
     engine/gfx/draw2d.cpp
     engine/gfx/render3d.cpp
+    engine/perf.cpp
     engine/ui/font.cpp
     engine/ui/ui.cpp
     engine/audio/audio.cpp

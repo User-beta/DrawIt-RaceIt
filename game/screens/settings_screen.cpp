@@ -77,9 +77,11 @@ f32 page_display(Rect content) {
     labelled_chips(&content, "graphics", "Detail", gfx_opts, 3, &s.graphics);
     const Str scenery_opts[] = {"High", "Medium", "Low"};
     labelled_chips(&content, "scenery", "Scenery", scenery_opts, 3, &s.scenery);
+    ui::toggle(ui::make_id("dynamic_res"), next_row(&content, 52), "Keep 60 fps: lower the 3D resolution when needed",
+               &s.dynamic_res);
     Rect note = next_row(&content, 24);
-    ui::text(rect_inset(note, ui::pt(10), 0), "Lower detail turns off shadows and smoothing for slower computers.", font::UI,
-             ui::SIZE_SMALL, t.dim);
+    ui::text(rect_inset(note, ui::pt(10), 0), "Lower detail means simpler shadows, less smoothing and nearer simple trees.",
+             font::UI, ui::SIZE_SMALL, t.dim);
     Rect note2 = next_row(&content, 24);
     ui::text(rect_inset(note2, ui::pt(10), 0), "Less scenery means fewer trees and a shorter view of buildings and roads.",
              font::UI, ui::SIZE_SMALL, t.dim);

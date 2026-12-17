@@ -86,6 +86,10 @@ The game keeps its settings and saves in `%APPDATA%\NWorks\DrawIt-RaceIt`.
 | `--warp` | Use the Direct3D software rasteriser |
 | `--user-dir <folder>` | Use another folder for settings and saves |
 | `--show-fps`, `--console`, `--gfx-debug` | Developer helpers |
+| `--perf-log` | Write per-second frame timings to the log: CPU per frame section, GPU per render pass (timestamp queries), draw calls, triangles, terrain patches, trees |
+| `--graphics 0\|1\|2`, `--scenery 0\|1\|2` | Override the 3D detail (Full, Low, Lowest) and scenery settings |
+| `--dynamic-res`, `--render-scale 0.6` | Render tests: dynamic 3D resolution as in the game, or a fixed 3D resolution scale |
+| `--perf-skip <letters>` | Diagnostics: leave out t track, r terrain, s scenery, w trees, h shadows, c cars; m no MSAA, 2 MSAA 2x, f RGBA16F target |
 
 In the game: **F11** or **Alt+Enter** toggles full screen, **F1** opens the interface gallery.
 

@@ -76,6 +76,22 @@ struct State {
     HMODULE compiler_dll = nullptr;
 
     gfx::Stats stats, last_stats;
+
+    // GPU timing: a ring of query sets, read back a few frames later.
+    struct GpuFrame {
+        ID3D11Query* disjoint = nullptr;
+        ID3D11Query* ts[gfx::GPU_MARK_COUNT] = {};
+        bool written[gfx::GPU_MARK_COUNT] = {};
+        bool pending = false;
+    };
+    GpuFrame gpu[4];
+    u32 gpu_cur = 0;
+    bool gpu_on = false, gpu_in_frame = false, gpu_valid = false;
+    f64 gpu_ms[gfx::GPU_MARK_COUNT] = {};
+    // Headless: event queries that keep the CPU at most two frames ahead (as a swap chain would).
+    ID3D11Query* fence[2] = {};
+    u32 fence_i = 0;
+
     DXGI_FORMAT index_format = DXGI_FORMAT_R32_UINT;
     u32 stride = 0;
     u32 instance_stride = 0;
@@ -91,6 +107,7 @@ DXGI_FORMAT dxgi_format(gfx::Format f) {
         case gfx::Format::RGBA16F: return DXGI_FORMAT_R16G16B16A16_FLOAT;
         case gfx::Format::R32F: return DXGI_FORMAT_R32_FLOAT;
         case gfx::Format::Depth32F: return DXGI_FORMAT_R32_TYPELESS;
+        case gfx::Format::RG11B10F: return DXGI_FORMAT_R11G11B10_FLOAT;
     }
     return DXGI_FORMAT_R8G8B8A8_UNORM;
 }
@@ -101,7 +118,8 @@ u32 format_bytes(gfx::Format f) {
         case gfx::Format::RGBA8:
         case gfx::Format::RGBA8_SRGB:
         case gfx::Format::R32F:
-        case gfx::Format::Depth32F: return 4;
+        case gfx::Format::Depth32F:
+        case gfx::Format::RG11B10F: return 4;
         case gfx::Format::RGBA16F: return 8;
     }
     return 4;
@@ -168,6 +186,74 @@ StrBuf shader_path(const char* name) {
     return p;
 }
 
+// Compiled shader stages, kept for the run and on disk (user folder, shader-cache) under a hash of the
+// source, entry point, profile and flags: the same stage is compiled once (several pipelines share
+// mesh.hlsl's pixel shader) and later runs skip the compiler.
+struct ShaderBin {
+    u64 key = 0;
+    Array<u8> code;
+};
+Array<ShaderBin> g_shader_bins;
+
+u64 fnv1a64(u64 h, const void* data, usize n) {
+    const u8* p = (const u8*)data;
+    for (usize i = 0; i < n; i++) h = (h ^ p[i]) * 1099511628211ull;
+    return h;
+}
+
+bool compile_stage(const StrBuf& src, const StrBuf& path, const char* name, const char* entry, const char* profile,
+                   UINT flags, Array<u8>* out) {
+    u64 key = 14695981039346656037ull;
+    key = fnv1a64(key, src.c_str(), src.len());
+    key = fnv1a64(key, entry, strlen(entry) + 1);
+    key = fnv1a64(key, profile, strlen(profile) + 1);
+    key = fnv1a64(key, &flags, sizeof(flags));
+    for (const ShaderBin& b : g_shader_bins)
+        if (b.key == key) {
+            out->copy_from(b.code);
+            return true;
+        }
+    StrBuf file = str_copy(plat::user_data_dir());
+    // name-entry-profile-flags-hash.bin: a new version replaces the old one (debug and release builds,
+    // whose flags differ, keep their own).
+    StrBuf prefix = str_format("%s-%s-%s-%x-", name, entry, profile, (unsigned)flags);
+    StrBuf mine = str_format("%s%016llx.bin", prefix.c_str(), (unsigned long long)key);
+    file.appendf("\\shader-cache\\%s", mine.c_str());
+    Array<u8> code;
+    if (!plat::file_read(file.str(), &code) || code.count < 16) {
+        code.clear();
+        ID3DBlob* blob = nullptr;
+        ID3DBlob* err = nullptr;
+        HRESULT hr = g.compile(src.c_str(), src.len(), path.c_str(), nullptr, nullptr, entry, profile, flags, 0, &blob, &err);
+        if (FAILED(hr)) {
+            LOG_ERROR("Shader %s (%s): %s", name, entry, err ? (const char*)err->GetBufferPointer() : "failed");
+            safe_release(err);
+            return false;
+        }
+        safe_release(err);
+        code.push_many((const u8*)blob->GetBufferPointer(), (u32)blob->GetBufferSize());
+        safe_release(blob);
+        StrBuf dir = str_copy(plat::user_data_dir());
+        dir.append("\\shader-cache");
+        plat::dir_create_all(dir.str());
+        // Older versions of this stage are not needed any more.
+        Array<StrBuf> names;
+        if (plat::dir_list(dir.str(), &names))
+            for (const StrBuf& n : names)
+                if (str_starts_with(n.str(), prefix.str()) && !str_eq(n.str(), mine.str())) {
+                    StrBuf old_file = str_copy(dir.str());
+                    old_file.appendf("\\%s", n.c_str());
+                    plat::file_delete(old_file.str());
+                }
+        plat::file_write_atomic(file.str(), code.data, code.count);
+    }
+    ShaderBin& b = g_shader_bins.push();
+    b.key = key;
+    b.code.copy_from(code);
+    out->copy_from(code);
+    return true;
+}
+
 // Compiles both stages; returns false (keeping old shaders) on error.
 bool compile_pipeline_shaders(PipelineRec& rec) {
     if (!g.compile) return false;
@@ -184,33 +270,17 @@ bool compile_pipeline_shaders(PipelineRec& rec) {
 #else
     flags |= D3DCOMPILE_DEBUG;
 #endif
-    ID3DBlob* vs_blob = nullptr;
-    ID3DBlob* ps_blob = nullptr;
-    ID3DBlob* err = nullptr;
-    HRESULT hr = g.compile(src.c_str(), src.len(), path.c_str(), nullptr, nullptr,
-                           rec.desc.vs_entry ? rec.desc.vs_entry : "vs_main", sm5 ? "vs_5_0" : "vs_4_0",
-                           flags, 0, &vs_blob, &err);
-    if (FAILED(hr)) {
-        LOG_ERROR("Vertex shader %s: %s", rec.shader, err ? (const char*)err->GetBufferPointer() : "failed");
-        safe_release(err);
+    Array<u8> vs_code, ps_code;
+    if (!compile_stage(src, path, rec.shader, rec.desc.vs_entry ? rec.desc.vs_entry : "vs_main", sm5 ? "vs_5_0" : "vs_4_0",
+                       flags, &vs_code) ||
+        !compile_stage(src, path, rec.shader, "ps_main", sm5 ? "ps_5_0" : "ps_4_0", flags, &ps_code))
         return false;
-    }
-    safe_release(err);
-    hr = g.compile(src.c_str(), src.len(), path.c_str(), nullptr, nullptr, "ps_main", sm5 ? "ps_5_0" : "ps_4_0", flags,
-                   0, &ps_blob, &err);
-    if (FAILED(hr)) {
-        LOG_ERROR("Pixel shader %s: %s", rec.shader, err ? (const char*)err->GetBufferPointer() : "failed");
-        safe_release(err);
-        safe_release(vs_blob);
-        return false;
-    }
-    safe_release(err);
 
     ID3D11VertexShader* vs = nullptr;
     ID3D11PixelShader* ps = nullptr;
     ID3D11InputLayout* layout = nullptr;
-    bool ok = SUCCEEDED(g.device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), nullptr, &vs)) &&
-              SUCCEEDED(g.device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), nullptr, &ps));
+    bool ok = SUCCEEDED(g.device->CreateVertexShader(vs_code.data, vs_code.count, nullptr, &vs)) &&
+              SUCCEEDED(g.device->CreatePixelShader(ps_code.data, ps_code.count, nullptr, &ps));
     if (ok && rec.desc.attr_count > 0) {
         D3D11_INPUT_ELEMENT_DESC el[12];
         for (u32 i = 0; i < rec.desc.attr_count; i++) {
@@ -230,11 +300,8 @@ bool compile_pipeline_shaders(PipelineRec& rec) {
             el[i].InputSlotClass = a.slot ? D3D11_INPUT_PER_INSTANCE_DATA : D3D11_INPUT_PER_VERTEX_DATA;
             el[i].InstanceDataStepRate = a.slot ? 1 : 0;
         }
-        ok = SUCCEEDED(g.device->CreateInputLayout(el, rec.desc.attr_count, vs_blob->GetBufferPointer(),
-                                                   vs_blob->GetBufferSize(), &layout));
+        ok = SUCCEEDED(g.device->CreateInputLayout(el, rec.desc.attr_count, vs_code.data, vs_code.count, &layout));
     }
-    safe_release(vs_blob);
-    safe_release(ps_blob);
     if (!ok) {
         LOG_ERROR("Could not create shader objects for %s", rec.shader);
         safe_release(vs);
@@ -250,6 +317,45 @@ bool compile_pipeline_shaders(PipelineRec& rec) {
     rec.layout = layout;
     rec.shader_mtime = plat::file_mtime(path.str());
     return true;
+}
+
+void gpu_release() {
+    for (State::GpuFrame& f : g.gpu) {
+        safe_release(f.disjoint);
+        for (ID3D11Query*& q : f.ts) safe_release(q);
+        f.pending = false;
+    }
+    for (ID3D11Query*& q : g.fence) safe_release(q);
+    g.gpu_in_frame = false;
+    g.gpu_valid = false;
+}
+
+// Reads the finished query sets, oldest first (never waits; a set that is not ready yet is tried
+// again next frame).
+void gpu_collect() {
+    for (u32 n = 0; n < ARRAY_COUNT(g.gpu); n++) {
+        State::GpuFrame& f = g.gpu[(g.gpu_cur + n) % ARRAY_COUNT(g.gpu)];
+        if (!f.pending) continue;
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj;
+        if (g.ctx->GetData(f.disjoint, &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK) break;
+        u64 t[gfx::GPU_MARK_COUNT] = {};
+        bool ready = true;
+        for (u32 i = 0; i < gfx::GPU_MARK_COUNT && ready; i++)
+            if (f.written[i] && g.ctx->GetData(f.ts[i], &t[i], sizeof(u64), 0) != S_OK) ready = false;
+        if (!ready) break;
+        f.pending = false;
+        if (dj.Disjoint || dj.Frequency == 0) continue;
+        u64 prev = t[0];
+        for (u32 i = 0; i < gfx::GPU_MARK_COUNT; i++) {
+            if (!f.written[i]) {
+                g.gpu_ms[i] = 0;
+                continue;
+            }
+            g.gpu_ms[i] = t[i] >= prev ? (f64)(t[i] - prev) * 1000.0 / (f64)dj.Frequency : 0.0;
+            prev = t[i];
+        }
+        g.gpu_valid = true;
+    }
 }
 
 }  // namespace
@@ -393,12 +499,43 @@ void gfx_resize(i32 width, i32 height) {
 void gfx_begin_frame() {
     g.last_stats = g.stats;
     g.stats = gfx::Stats();
+    gpu_collect();
+    g.gpu_in_frame = false;
+    if (g.gpu_on) {
+        State::GpuFrame& f = g.gpu[g.gpu_cur];
+        if (!f.pending && f.disjoint) {
+            g.ctx->Begin(f.disjoint);
+            for (bool& w : f.written) w = false;
+            g.gpu_in_frame = true;
+            gfx::gpu_mark(gfx::GPU_MARK_START);
+        }
+    }
     f32 black[4] = {0, 0, 0, 1};
     gfx::begin_pass(gfx::Texture(), gfx::Texture(), black, true);
 }
 
 bool gfx_present(bool vsync) {
+    if (g.gpu_in_frame) {
+        gfx::gpu_mark(gfx::GPU_MARK_END);
+        State::GpuFrame& f = g.gpu[g.gpu_cur];
+        g.ctx->End(f.disjoint);
+        f.pending = true;
+        g.gpu_cur = (g.gpu_cur + 1) % ARRAY_COUNT(g.gpu);
+        g.gpu_in_frame = false;
+    }
     if (!g.swapchain) {
+        // No swap chain to pace the frames: wait for the frame before the previous one, so that the
+        // CPU stays at most two frames ahead and frame times mean the same as in a window.
+        ID3D11Query*& q = g.fence[g.fence_i];
+        if (!q) {
+            D3D11_QUERY_DESC qd = {D3D11_QUERY_EVENT, 0};
+            g.device->CreateQuery(&qd, &q);
+        } else {
+            BOOL done = FALSE;
+            while (g.ctx->GetData(q, &done, sizeof(done), 0) == S_FALSE) SwitchToThread();
+        }
+        if (q) g.ctx->End(q);
+        g.fence_i = (g.fence_i + 1) % ARRAY_COUNT(g.fence);
         g.ctx->Flush();
         return true;
     }
@@ -413,6 +550,7 @@ bool gfx_present(bool vsync) {
 
 void gfx_shutdown() {
     if (!g.device) return;
+    gpu_release();
     for (u32 i = 1; i < g.pipelines.count; i++) gfx::pipeline_destroy(gfx::Pipeline{i});
     for (u32 i = 1; i < g.textures.count; i++) gfx::texture_destroy(gfx::Texture{i});
     for (u32 i = 1; i < g.buffers.count; i++) gfx::buffer_destroy(gfx::Buffer{i});
@@ -768,6 +906,42 @@ i32 msaa_supported(Format color, Format depth, i32 wanted) {
 }
 
 Stats stats() { return g.last_stats; }
+
+void gpu_timing_enable(bool on) {
+    if (on == g.gpu_on || !g.device) return;
+    g.gpu_on = on;
+    if (!on) {
+        for (State::GpuFrame& f : g.gpu) {
+            safe_release(f.disjoint);
+            for (ID3D11Query*& q : f.ts) safe_release(q);
+            f.pending = false;
+        }
+        g.gpu_in_frame = false;
+        g.gpu_valid = false;
+        return;
+    }
+    for (State::GpuFrame& f : g.gpu) {
+        D3D11_QUERY_DESC qd = {D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+        if (FAILED(g.device->CreateQuery(&qd, &f.disjoint))) f.disjoint = nullptr;
+        qd.Query = D3D11_QUERY_TIMESTAMP;
+        for (ID3D11Query*& q : f.ts)
+            if (FAILED(g.device->CreateQuery(&qd, &q))) q = nullptr;
+        for (ID3D11Query* q : f.ts)
+            if (!q) safe_release(f.disjoint);  // incomplete set: never used
+    }
+}
+
+void gpu_mark(GpuMark m) {
+    if (!g.gpu_in_frame || (u32)m >= GPU_MARK_COUNT) return;
+    State::GpuFrame& f = g.gpu[g.gpu_cur];
+    g.ctx->End(f.ts[m]);
+    f.written[m] = true;
+}
+
+bool gpu_times(f64 ms[GPU_MARK_COUNT]) {
+    for (u32 i = 0; i < GPU_MARK_COUNT; i++) ms[i] = g.gpu_valid ? g.gpu_ms[i] : 0.0;
+    return g.gpu_valid;
+}
 
 bool read_backbuffer(Array<u8>* rgba, i32* width, i32* height) {
     if (!g.bb_tex) return false;

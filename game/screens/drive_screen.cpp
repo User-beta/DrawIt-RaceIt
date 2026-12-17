@@ -9,6 +9,7 @@
 #include "../../engine/base/log.h"
 #include "../../engine/gfx/render3d.h"
 #include "../../engine/input/input.h"
+#include "../../engine/perf.h"
 #include "../../engine/platform.h"
 #include "../drive_test.h"
 #include "../engine_sound.h"
@@ -27,6 +28,7 @@ namespace {
 using ui::pt;
 
 constexpr f32 TICK_S = 1.0f / (f32)TIMING_TICK_HZ;
+constexpr f32 TRACK_CHUNK_M = 200.0f;  // the track mesh is culled in cells of this size (view and shadows)
 constexpr u32 MAX_TICKS_PER_FRAME = 12;  // below ~10 fps the game slows down instead of spiralling
 const ui::Id PAUSE_MODAL = 0x64726976655f7061ull;
 
@@ -124,11 +126,14 @@ struct Drive {
     // Command-line overrides (render tests)
     i32 arg_camera = -1;
     i32 arg_handling = -1;
+    f32 arg_render_scale = 0;  // --render-scale: a fixed 3D resolution scale (tests)
     // --view level:<k> | struct:<k> | s:<metres>: a fixed camera looking at a crossing of the track with
     // itself, a structure (track_structures.h) or a point of the lap, from --view-yaw / --view-pitch
-    // (degrees) and --view-dist (metres); render-test screenshots of the maps.
-    i32 view_kind = 0;  // 0 none, 1 level crossing, 2 structure, 3 lap distance
+    // (degrees) and --view-dist (metres); render-test screenshots of the maps. --view xy:<x>,<y> looks at
+    // a point of the map (track space, metres; yaw 0 = north). The camera never goes under the ground.
+    i32 view_kind = 0;  // 0 none, 1 level crossing, 2 structure, 3 lap distance, 4 map point
     f32 view_value = 0, view_yaw = 30, view_pitch = 25, view_dist = 60;
+    Vec2 view_xy;
 };
 
 Drive g;
@@ -404,18 +409,26 @@ void ensure_meshes() {
     }
     if (g.meshes_dirty) {
         if (render3d::valid(g.track_mesh)) render3d::mesh_destroy(g.track_mesh);
+        // The scenery is placed on a worker thread while the track and terrain meshes are built here
+        // (they only read the track world).
+        f64 t0 = plat::now_seconds();
+        plat::Job job;
+        plat::job_start(&job, [](void*) {
+            f64 ts = plat::now_seconds();
+            scenery_build(g.track.world, g.track.detail.valid ? &g.track.detail : nullptr, &g.scenery);
+            LOG_INFO("Scenery placed in %.0f ms (%u buildings dropped at the corridor)", (plat::now_seconds() - ts) * 1000.0,
+                     g.scenery.dropped_buildings);
+        }, nullptr);
         MeshData md;
         track_mesh_build(g.track.world, &md);
-        g.track_mesh = render3d::mesh_create(md);
+        g.track_mesh = render3d::mesh_create(md, TRACK_CHUNK_M);
+        LOG_INFO("Load: track mesh built in %.0f ms", (plat::now_seconds() - t0) * 1000.0);
         // The terrain, built around the start grid first.
         Vec3 start;
         f32 heading = 0;
         track_grid_slot(g.track.world, 0, &start, &heading);
         terrain_view_set(&g.track.world, start + Vec3(0, 4, 0), render3d::quality());
-        f64 t0 = plat::now_seconds();
-        scenery_build(g.track.world, g.track.detail.valid ? &g.track.detail : nullptr, &g.scenery);
-        LOG_INFO("Scenery placed in %.0f ms (%u buildings dropped at the corridor)", (plat::now_seconds() - t0) * 1000.0,
-                 g.scenery.dropped_buildings);
+        plat::job_wait(&job);
         scenery_view_set(&g.scenery, start + Vec3(0, 4, 0), (SceneryDensity)Clamp(settings().scenery, 0, 2));
         g.meshes_dirty = false;
     }
@@ -492,12 +505,19 @@ void view_camera(render3d::Camera* cam) {
         right = cross(fwd, Vec3(0, 1, 0));
     } else if (g.view_kind == 3) {
         track_frame(w, g.view_value, &target, &fwd, &right);
+    } else if (g.view_kind == 4) {
+        target = track_to_world(g.view_xy);
+        target.y = terrain_height(w.terrain, g.view_xy) + 2.0f;
+        fwd = normalize(track_dir_to_world(Vec2(0, 1)));
+        right = cross(fwd, Vec3(0, 1, 0));
     }
     // Yaw 0 looks along the track's direction there (structures: along their line); positive turns the
     // camera to the right of it.
     f32 yaw = g.view_yaw * DEG_TO_RAD, pitch = g.view_pitch * DEG_TO_RAD;
     Vec3 look = (fwd * cosf(yaw) + right * sinf(yaw)) * cosf(pitch) - Vec3(0, sinf(pitch), 0);
     cam->position = target - look * g.view_dist;
+    Vec2 cq = world_to_track(cam->position);
+    cam->position.y = Max(cam->position.y, terrain_height(w.terrain, cq) + 1.5f);
     cam->forward = look;
     cam->fov_y = 55.0f * DEG_TO_RAD;
 }
@@ -989,7 +1009,10 @@ bool open_track(const TrackDoc& doc, u32 hash) {
     engine_sound_stop();
     terrain_view_clear();  // it points into the world that is rebuilt now
     scenery_view_clear();
-    if (!drive_track_build(doc, &g.track)) {
+    f64 t_build = plat::now_seconds();
+    bool built = drive_track_build(doc, &g.track);
+    LOG_INFO("Load: track world built in %.0f ms", (plat::now_seconds() - t_build) * 1000.0);
+    if (!built) {
         ui::toast("This track cannot be driven yet: it needs a valid shape.");
         g.active = false;
         return false;
@@ -1046,7 +1069,9 @@ bool drive_open_circuit(const TrackInfo& t) {
     u32 hash = 0;
     if (!drive_circuit_doc(t, &doc, &hash)) return false;
     // Real elevation and land use from the circuit's detail file (generated land if it is missing).
+    f64 t0 = plat::now_seconds();
     track_detail_load(t, &g.track.detail);
+    LOG_INFO("Load: detail file read in %.0f ms", (plat::now_seconds() - t0) * 1000.0);
     g.track.layout_cum.copy_from(t.cum);
     return open_track(doc, hash);
 }
@@ -1058,12 +1083,20 @@ void drive_apply_args(const AppArgs& args) {
     }
     if (args.has("--handling")) g.arg_handling = str_eq_nocase(args.value("--handling"), "beta") ? 1 : 0;
     if (args.has("--autopilot")) g.demo = true;
+    if (args.has("--render-scale")) g.arg_render_scale = (f32)atof(StrBuf(args.value("--render-scale")).c_str());
     if (args.has("--view")) {
         Str v = args.value("--view");
         StrBuf num;
         if (str_starts_with(v, "level:")) g.view_kind = 1, num = str_copy(Str(v.ptr + 6, v.len - 6));
         else if (str_starts_with(v, "struct:")) g.view_kind = 2, num = str_copy(Str(v.ptr + 7, v.len - 7));
         else if (str_starts_with(v, "s:")) g.view_kind = 3, num = str_copy(Str(v.ptr + 2, v.len - 2));
+        else if (str_starts_with(v, "xy:")) {
+            g.view_kind = 4;
+            StrBuf xy = str_copy(Str(v.ptr + 3, v.len - 3));
+            f32 x = 0, y = 0;
+            sscanf(xy.c_str(), "%f,%f", &x, &y);
+            g.view_xy = Vec2(x, y);
+        }
         g.view_value = (f32)atof(num.c_str());
         if (args.has("--view-yaw")) g.view_yaw = (f32)atof(StrBuf(args.value("--view-yaw")).c_str());
         if (args.has("--view-pitch")) g.view_pitch = (f32)atof(StrBuf(args.value("--view-pitch")).c_str());
@@ -1094,6 +1127,15 @@ void screen_drive(Rect area) {
     render3d::Quality q = (render3d::Quality)Clamp(settings().graphics, 0, 2);
     render3d::init(q);
     render3d::set_quality(q);
+    {
+        // Dynamic resolution: the GPU gets ~80 % of a frame at the frame rate aimed for (60 fps, or 30).
+        f32 fps = settings().frame_mode == 1 ? 30.0f : 60.0f;
+        f32 min_scale = q == render3d::Quality::Full ? 0.6f : q == render3d::Quality::Low ? 0.55f : 0.5f;
+        f32 target = settings().dynamic_res ? 800.0f / fps : 0.0f;
+        // --render-scale: a tiny target with that scale as the minimum, so the scale goes straight to it.
+        if (g.arg_render_scale > 0.0f) target = 0.001f, min_scale = g.arg_render_scale;
+        render3d::set_dynamic_resolution(target, min_scale);
+    }
     ensure_meshes();
     f32 dt = ui::dt();
 
@@ -1127,7 +1169,10 @@ void screen_drive(Rect area) {
             input::consume_gamepad_button(input::GP_B);
         }
     }
-    if (!g.paused) simulate(read_devices());
+    if (!g.paused) {
+        perf::Scope ps(perf::Sim);
+        simulate(read_devices());
+    }
     f32 alpha = g.paused ? 1.0f : Clamp(g.acc / TICK_S, 0.0f, 1.0f);
     Pose pose = interpolate(alpha);
 
@@ -1143,13 +1188,36 @@ void screen_drive(Rect area) {
     env.canopy_height = 19.0f;
     g.env_time += dt;
     env.time = fmodf(g.env_time, 3600.0f);
-    render3d::begin_frame(cam, env, area);
-    render3d::draw_mesh(g.track_mesh, Mat4::identity());
-    terrain_view_draw(cam.position, q);
-    scenery_view_draw(cam.position, (SceneryDensity)Clamp(settings().scenery, 0, 2));
-    draw_car(pose, g.s.car);
-    draw_ghost(alpha);
+    {
+        perf::Scope ps(perf::SceneBuild);
+        render3d::begin_frame(cam, env, area);
+        if (!perf::skip('t')) render3d::draw_mesh(g.track_mesh, Mat4::identity());
+        if (!perf::skip('c')) {
+            draw_car(pose, g.s.car);
+            draw_ghost(alpha);
+        }
+    }
+    if (!perf::skip('r')) {
+        perf::Scope ps(perf::Terrain);
+        terrain_view_draw(cam.position, q);
+    }
+    if (!perf::skip('s') || !perf::skip('w')) {
+        perf::Scope ps(perf::Scenery);
+        // Lower graphics settings: the detailed trees end sooner.
+        f32 near_scale = q == render3d::Quality::Full ? 1.0f : q == render3d::Quality::Low ? 0.6f : 0.4f;
+        scenery_view_draw(cam.position, (SceneryDensity)Clamp(settings().scenery, 0, 2), near_scale);
+    }
     render3d::end_frame();
+    if (perf::enabled()) {
+        u32 drawn = 0, built = 0;
+        terrain_view_stats(&drawn, &built, nullptr);
+        perf::count(perf::TerrainPatches, drawn);
+        perf::count(perf::TerrainBuilt, built);
+        SceneryViewStats ss = scenery_view_stats();
+        perf::count(perf::SceneryChunks, ss.chunks_drawn);
+        perf::count(perf::Trees, ss.trees_drawn);
+        perf::count(perf::ResPercent, (u32)(render3d::resolution_scale() * 100.0f + 0.5f));
+    }
 
     update_sound();
 

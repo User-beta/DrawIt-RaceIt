@@ -43,6 +43,15 @@ void mutex_lock(Mutex* m);
 void mutex_unlock(Mutex* m);
 // Starts a background thread that runs fn(user) and then ends by itself.
 bool thread_start(void (*fn)(void* user), void* user);
+// Runs fn(user, i) for i in 0 .. count - 1 on the calling thread and worker threads (up to the number
+// of processor cores); returns when all are done. fn must only touch what index i owns.
+void parallel_for(u32 count, void (*fn)(void* user, u32 index), void* user);
+// A job on a worker thread: job_start runs fn(user) in the background, job_wait waits for it.
+struct Job {
+    void* handle = nullptr;
+};
+bool job_start(Job* job, void (*fn)(void* user), void* user);
+void job_wait(Job* job);
 
 // ---- Processes
 u32 process_id();

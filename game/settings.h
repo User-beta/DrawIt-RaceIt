@@ -13,6 +13,7 @@ struct Settings {
     bool ui_sounds = true;
     i32 graphics = 0;      // 0 full, 1 low, 2 lowest
     i32 scenery = 0;       // 0 high, 1 medium, 2 low: trees and how far scenery is drawn (SceneryDensity)
+    bool dynamic_res = true;  // lower the 3D resolution when the frame rate would drop below 60 fps
     bool check_updates = true;
     // Driving
     i32 handling = 0;      // 0 Standard, 1 Formula handling (beta)

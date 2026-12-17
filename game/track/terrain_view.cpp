@@ -117,6 +117,33 @@ void traverse() {
     visit(0, 0, 0);
 }
 
+// Builds every wanted patch: the meshes on all cores, the uploads here.
+void build_all_wanted() {
+    struct Work {
+        u64 key;
+        MeshData md;
+    };
+    Array<Work> work;
+    work.resize(g.want.count);
+    for (u32 i = 0; i < g.want.count; i++) work[i].key = g.want[i];
+    plat::parallel_for(work.count, [](void* user, u32 i) {
+        Work& w = ((Work*)user)[i];
+        i32 l = (i32)(w.key >> 48), x = (i32)((w.key >> 24) & 0xFFFFFF), y = (i32)(w.key & 0xFFFFFF);
+        terrain_patch_build(*g.world, g.L, l, x, y, &w.md);
+    }, work.data);
+    for (Work& w : work) {
+        bool is_new = false;
+        Patch* p = g.patches.insert(w.key, &is_new);
+        if (p->built) continue;
+        p->mesh = render3d::mesh_create(w.md);
+        p->built = true;
+        p->last_used = g.frame;
+        g.built++;
+    }
+    g.want.clear();
+    g.want_dist.clear();
+}
+
 // Builds the wanted patches nearest first, within the budget (or all when budget <= 0).
 void build_wanted(f64 budget) {
     f64 t0 = plat::now_seconds();
@@ -174,9 +201,12 @@ void terrain_view_set(const TrackWorld* world, Vec3 camera, render3d::Quality q)
     g.split = split_for(q);
     g.frame = 1;
     g.built = 0;
+    g.want.clear();
+    g.want_dist.clear();
     for (i32 l = 0; l < Min(PREBUILT_LEVELS, g.L.levels); l++)
         for (i32 y = 0; y < (1 << l); y++)
-            for (i32 x = 0; x < (1 << l); x++) build_patch(key_of(l, x, y));
+            for (i32 x = 0; x < (1 << l); x++) request(l, x, y);
+    build_all_wanted();
     MeshData md;
     terrain_far_build(*world, g.L, &md);
     g.far = render3d::mesh_create(md);
@@ -186,7 +216,7 @@ void terrain_view_set(const TrackWorld* world, Vec3 camera, render3d::Quality q)
     for (i32 round = 0; round < g.L.levels + 1; round++) {
         traverse();
         if (!g.want.count) break;
-        build_wanted(0.0);
+        build_all_wanted();
     }
     g.dry = false;
     LOG_INFO("Terrain: %d levels, root %.0f m, %u patches built in %.0f ms", g.L.levels, (f64)g.L.root_size, g.built,

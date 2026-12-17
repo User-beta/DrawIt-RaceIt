@@ -61,7 +61,9 @@ struct SceneryTree {
     u8 pad[2] = {0, 0};
 };
 
-enum class BuildingStyle : u8 { House, Apartment, Office, Industrial, Garage, Shed, Canopy };
+// Church: plain rendered walls, a steep roof and a square tower with a spire at one end (tower_c,
+// tower). Tower: a round stone keep with battlements (castles such as Nurburg's).
+enum class BuildingStyle : u8 { House, Apartment, Office, Industrial, Garage, Shed, Canopy, Church, Tower };
 
 struct SceneryBuilding {
     u32 first = 0, count = 0;  // footprint in Scenery::pts (counter-clockwise in track space)
@@ -77,6 +79,8 @@ struct SceneryBuilding {
     i32 door_edge = -1;     // garages: doors on footprint edge door_edge .. door_edge + 1
     Vec2 center;
     f32 radius = 0;
+    Vec2 tower_c;           // church: centre of the tower
+    f32 tower = 0;          // church: side of the tower (0 = none)
 };
 
 struct SceneryStand {
@@ -164,6 +168,9 @@ struct Scenery {
     // Statistics (tests, log).
     u32 dropped_buildings = 0;        // footprints that reached into the corridor or a structure
 };
+
+// Radius of the curtain wall around a castle keep (BuildingStyle::Tower).
+inline f32 scenery_keep_wall_radius(const SceneryBuilding& b) { return b.radius * 3.2f > 22.0f ? b.radius * 3.2f : 22.0f; }
 
 // Builds the scenery for a world (detail: the circuit's detail file, or null for drawn tracks).
 void scenery_build(const TrackWorld& w, const CircuitDetail* detail, Scenery* out);

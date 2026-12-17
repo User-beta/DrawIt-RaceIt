@@ -5,7 +5,8 @@
 // into range, within a small time budget per frame (nearest first), and dropped when far away.
 //
 // Draw distances and tree counts follow the Scenery setting (High / Medium / Low): near trees use the
-// detailed model and cast shadows, far ones a simple model; minor meshes are drawn nearer than major
+// detailed model and cast shadows (the simple model in all but the nearest shadow cascade), far ones a
+// simple model; minor meshes are drawn nearer than major
 // ones; draped meshes are pulled towards the camera (render3d depth_pull) so coarse far terrain patches
 // never cover them.
 #pragma once
@@ -17,8 +18,9 @@
 // view. The chunks around camera are built at once so the first frame is complete.
 void scenery_view_set(const Scenery* s, Vec3 camera, SceneryDensity d);
 void scenery_view_clear();
-// Records the draws for this frame (between render3d::begin_frame and end_frame).
-void scenery_view_draw(Vec3 camera, SceneryDensity d);
+// Records the draws for this frame (between render3d::begin_frame and end_frame). near_scale (0..1]
+// shortens the range of the detailed trees (lower graphics settings).
+void scenery_view_draw(Vec3 camera, SceneryDensity d, f32 near_scale = 1.0f);
 
 // Where the instanced trees thin out and end for a density: the terrain's canopy of far woods
 // (render3d::Environment::canopy_near / canopy_far) rises over this distance so the woods read as

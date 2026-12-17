@@ -2,6 +2,7 @@
 #include "scenery_view.h"
 
 #include "../../engine/base/log.h"
+#include "../../engine/perf.h"
 #include "../../engine/platform.h"
 
 namespace {
@@ -50,6 +51,7 @@ struct View {
     Array<u32> want;      // chunk index * 2 + (0 static, 1 trees)
     Array<f32> want_dist;
     SceneryViewStats stats;
+    f32 near_scale = 1.0f;  // of Ranges::trees_near
 };
 
 View g;
@@ -93,15 +95,16 @@ void free_trees(Chunk& c) {
     c.built_trees = false;
 }
 
-void build_static(u32 idx) {
+// Meshes of chunk idx (built here unless given).
+void build_static(u32 idx, MeshData* major_in = nullptr, MeshData* minor_in = nullptr, MeshData* draped_in = nullptr) {
     Chunk& c = g.chunks[idx];
     if (c.built_static) return;
     i32 cx = (i32)(idx % (u32)g.s->cw), cy = (i32)(idx / (u32)g.s->cw);
     MeshData major, minor, draped;
-    scenery_chunk_mesh(*g.s, cx, cy, &major, &minor, &draped);
-    c.major = render3d::mesh_create(major);
-    c.minor = render3d::mesh_create(minor);
-    c.draped = render3d::mesh_create(draped);
+    if (!major_in) scenery_chunk_mesh(*g.s, cx, cy, &major, &minor, &draped);
+    c.major = render3d::mesh_create(major_in ? *major_in : major);
+    c.minor = render3d::mesh_create(minor_in ? *minor_in : minor);
+    c.draped = render3d::mesh_create(draped_in ? *draped_in : draped);
     c.built_static = true;
     g.stats.built++;
 }
@@ -122,12 +125,14 @@ Group bounds_of(const Array<render3d::Instance>& in, u32 first, u32 count) {
     return gr;
 }
 
-void build_trees(u32 idx) {
+// Tree instances of chunk idx (the list is made here unless given).
+void build_trees(u32 idx, const Array<SceneryTree>* trees_in = nullptr) {
     Chunk& c = g.chunks[idx];
     if (c.built_trees) return;
     i32 cx = (i32)(idx % (u32)g.s->cw), cy = (i32)(idx / (u32)g.s->cw);
-    Array<SceneryTree> trees;
-    scenery_chunk_trees(*g.s, cx, cy, g.density, &trees);
+    Array<SceneryTree> own;
+    if (!trees_in) scenery_chunk_trees(*g.s, cx, cy, g.density, &own);
+    const Array<SceneryTree>& trees = trees_in ? *trees_in : own;
     Vec2 mn, mx;
     scenery_chunk_rect(*g.s, cx, cy, &mn, &mx);
     i32 cells = (i32)(SCENERY_CHUNK / TREE_CELL);
@@ -181,6 +186,31 @@ void request(u32 key, f32 dist) {
     g.want_dist.push(dist);
 }
 
+// Builds every wanted chunk: meshes and tree lists on all cores, the uploads here.
+void build_all_wanted() {
+    struct Work {
+        u32 key;
+        MeshData major, minor, draped;
+        Array<SceneryTree> trees;
+    };
+    Array<Work> work;
+    work.resize(g.want.count);
+    for (u32 i = 0; i < g.want.count; i++) work[i].key = g.want[i];
+    plat::parallel_for(work.count, [](void* user, u32 i) {
+        Work& w = ((Work*)user)[i];
+        u32 idx = w.key >> 1;
+        i32 cx = (i32)(idx % (u32)g.s->cw), cy = (i32)(idx / (u32)g.s->cw);
+        if (w.key & 1u) scenery_chunk_trees(*g.s, cx, cy, g.density, &w.trees);
+        else scenery_chunk_mesh(*g.s, cx, cy, &w.major, &w.minor, &w.draped);
+    }, work.data);
+    for (Work& w : work) {
+        if (w.key & 1u) build_trees(w.key >> 1, &w.trees);
+        else build_static(w.key >> 1, &w.major, &w.minor, &w.draped);
+    }
+    g.want.clear();
+    g.want_dist.clear();
+}
+
 void build_wanted(f64 budget) {
     f64 t0 = plat::now_seconds();
     while (g.want.count) {
@@ -200,6 +230,7 @@ void build_wanted(f64 budget) {
 void traverse(Vec3 cam, bool dry) {
     const Scenery& s = *g.s;
     Ranges r = ranges_for(g.density);
+    r.trees_near *= g.near_scale;
     Vec2 c = world_to_track(cam);
     f32 reach = Max(r.major, r.trees);
     g.want.clear();
@@ -219,7 +250,7 @@ void traverse(Vec3 cam, bool dry) {
             if (want_trees && !ch.built_trees) request(idx * 2 + 1, d + 1.0f);
             if (dry) continue;
             bool drew = false;
-            if (ch.built_static && want_static) {
+            if (ch.built_static && want_static && !perf::skip('s')) {
                 if (render3d::valid(ch.major)) {
                     render3d::draw_mesh(ch.major, Mat4::identity());
                     g.stats.draws++;
@@ -234,7 +265,7 @@ void traverse(Vec3 cam, bool dry) {
                     g.stats.draws++;
                 }
             }
-            if (ch.built_trees && want_trees && ch.trees) {
+            if (ch.built_trees && want_trees && ch.trees && !perf::skip('w')) {
                 bool whole_far = d > r.trees_near + TREE_CELL * 1.5f;
                 for (int k = 0; k < (int)TreeKind::Count; k++) {
                     if (whole_far) {
@@ -249,7 +280,8 @@ void traverse(Vec3 cam, bool dry) {
                         f32 gd = rect_dist(gr.cell_min, gr.cell_min + Vec2(TREE_CELL, TREE_CELL), c);
                         if (gd > r.trees) continue;
                         int lod = gd < r.trees_near ? 0 : 1;
-                        render3d::draw_instanced(g.tree[k][lod], ch.inst, gr.first, gr.count, gr.center, gr.radius, lod == 0);
+                        render3d::draw_instanced(g.tree[k][lod], ch.inst, gr.first, gr.count, gr.center, gr.radius, lod == 0,
+                                                 g.tree[k][1]);
                         g.stats.trees_drawn += gr.count;
                         g.stats.draws++;
                     }
@@ -298,7 +330,7 @@ void scenery_view_set(const Scenery* s, Vec3 camera, SceneryDensity d) {
     g.stats = SceneryViewStats();
     g.chunks.resize((u32)(s->cw * s->ch));
     traverse(camera, true);
-    build_wanted(0.0);
+    build_all_wanted();
     count_kept();
     u32 trees = 0;
     for (const Chunk& c : g.chunks) trees += c.trees;
@@ -307,7 +339,7 @@ void scenery_view_set(const Scenery* s, Vec3 camera, SceneryDensity d) {
              (plat::now_seconds() - t0) * 1000.0);
 }
 
-void scenery_view_draw(Vec3 camera, SceneryDensity d) {
+void scenery_view_draw(Vec3 camera, SceneryDensity d, f32 near_scale) {
     if (!g.s) return;
     if (d != g.density) {
         // Another density: the trees (and ranges) change; start the chunks over.
@@ -319,6 +351,7 @@ void scenery_view_draw(Vec3 camera, SceneryDensity d) {
     g.frame++;
     u32 built_before = g.stats.built;
     g.stats.chunks_drawn = g.stats.trees_drawn = g.stats.draws = 0;
+    g.near_scale = Clamp(near_scale, 0.1f, 1.0f);
     traverse(camera, false);
     build_wanted(BUILD_BUDGET_S);
     g.stats.built -= built_before;

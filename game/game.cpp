@@ -9,6 +9,7 @@
 #include "../engine/gfx/gfx.h"
 #include "../engine/gfx/render3d.h"
 #include "../engine/input/input.h"
+#include "../engine/perf.h"
 #include "../engine/platform.h"
 #include "drive_test.h"
 #include "engine_sound.h"
@@ -44,6 +45,7 @@ struct Game {
     f32 frame_ms = 0;
     i32 applied_theme = -1;
     f32 last_scale = 1.0f;
+    f64 last_frame_start = 0;
 };
 
 Game g;
@@ -66,7 +68,11 @@ void draw_fps(Rect area) {
     const ui::Theme& t = ui::theme();
     char buf[64];
     gfx::Stats st = gfx::stats();
-    snprintf(buf, sizeof(buf), "%.0f fps  %.1f ms  %u draws", g.fps_value, g.frame_ms, st.draw_calls);
+    f32 rs = render3d::resolution_scale();
+    if (g.screen == ScreenId::Drive && rs < 1.0f)
+        snprintf(buf, sizeof(buf), "%.0f fps  %.1f ms  %u draws  3D %.0f%%", g.fps_value, g.frame_ms, st.draw_calls, rs * 100.0f);
+    else
+        snprintf(buf, sizeof(buf), "%.0f fps  %.1f ms  %u draws", g.fps_value, g.frame_ms, st.draw_calls);
     f32 w = ui::text_width(font::UI, ui::SIZE_SMALL, buf) + ui::pt(20);
     Rect r(area.right() - w - ui::pt(12), area.y + ui::pt(10), w, ui::pt(26));
     ui::canvas()->round_rect(r, r.h * 0.5f, color_alpha(t.panel, 0.85f));
@@ -162,12 +168,24 @@ bool game_init(const AppArgs& args) {
     if (args.has("--theme")) settings().theme = Clamp(atoi(StrBuf(args.value("--theme")).c_str()), 0, 2);
     if (args.has("--ui-size")) settings().ui_size = Clamp(atoi(StrBuf(args.value("--ui-size")).c_str()), 0, 3);
     if (args.has("--show-fps")) settings().show_fps = true;
+    if (args.has("--graphics")) settings().graphics = Clamp(atoi(StrBuf(args.value("--graphics")).c_str()), 0, 2);
+    if (args.has("--scenery")) settings().scenery = Clamp(atoi(StrBuf(args.value("--scenery")).c_str()), 0, 2);
+    // Render tests keep their resolution (repeatable pictures) unless asked for.
+    if (plat::is_headless()) settings().dynamic_res = args.has("--dynamic-res");
+    if (args.has("--perf-log")) perf::enable(true);
+    if (args.has("--perf-skip")) perf::set_skip(StrBuf(args.value("--perf-skip")).c_str());
 
+    f64 t0 = plat::now_seconds();
     draw2d::init();
+    f64 t1 = plat::now_seconds();
     font::init();
+    f64 t2 = plat::now_seconds();
     audio::init();
     sounds_init();
+    f64 t3 = plat::now_seconds();
     track_library_load();
+    LOG_INFO("Start-up: 2D %.0f ms, fonts %.0f ms, audio %.0f ms, track library %.0f ms", (t1 - t0) * 1000.0,
+             (t2 - t1) * 1000.0, (t3 - t2) * 1000.0, (plat::now_seconds() - t3) * 1000.0);
     ui::set_sound_hook(sound_ui);
     apply_theme();
     settings_apply();
@@ -234,6 +252,11 @@ bool game_init(const AppArgs& args) {
 
 void game_frame(f64 dt_) {
     f32 dt = (f32)dt_;
+    {
+        f64 now = plat::now_seconds();
+        if (g.last_frame_start > 0) perf::end_frame(now - g.last_frame_start);
+        g.last_frame_start = now;
+    }
     if (input_script_active()) {
         i32 bw, bh;
         gfx::backbuffer_size(&bw, &bh);
@@ -285,7 +308,10 @@ void game_frame(f64 dt_) {
     if (settings().show_fps) draw_fps(area);
 
     ui::end_frame();
-    draw2d::render(g.canvas);
+    {
+        perf::Scope ps(perf::Ui);
+        draw2d::render(g.canvas);
+    }
 
     StrBuf shot;
     if (input_script_take_shot(&shot)) {

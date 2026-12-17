@@ -19,10 +19,11 @@
 namespace render3d {
 
 // Graphics presets (the same order as Settings::graphics: 0 full, 1 low, 2 lowest).
-//   Full    3 shadow cascades (2048), MSAA 4x
+//   Full    3 shadow cascades (2048, up to 150 m), MSAA 4x
 //   Low     1 shadow cascade  (2048, up to ~70 m), MSAA 2x
 //   Lowest  no shadows, no MSAA
-// MSAA falls back to what the device supports (also under WARP).
+// MSAA falls back to what the device supports (also under WARP). The scene is drawn into a packed HDR
+// target (11-11-10 bit floats). The game scales its own detail (terrain, trees) with the preset too.
 enum class Quality : u8 { Full, Low, Lowest };
 
 struct Mesh {
@@ -84,8 +85,16 @@ void set_quality(Quality q);  // recreates shadow maps and render targets as nee
 Quality quality();
 i32 msaa_samples();  // samples in use (1 = none)
 
-// Uploads every part of the mesh (one GPU vertex and index buffer per mesh).
-Mesh mesh_create(const MeshData& data);
+// Dynamic resolution: when the GPU needs more than target_ms per frame (timestamp queries), the 3D view
+// is drawn with fewer pixels (down to min_scale per axis) and stretched to its place; it goes back up
+// when there is time to spare. target_ms <= 0: always the full resolution (default).
+void set_dynamic_resolution(f32 target_ms, f32 min_scale = 0.5f);
+f32 resolution_scale();  // of the current frame (1 = full)
+
+// Uploads every part of the mesh (one GPU vertex and index buffer per mesh). chunk_size > 0 (metres):
+// the triangles are grouped into square cells of the XZ plane, each culled on its own against the view
+// and the shadow cascades (large meshes such as a whole track).
+Mesh mesh_create(const MeshData& data, f32 chunk_size = 0.0f);
 void mesh_destroy(Mesh m);
 
 // viewport: pixels in the back buffer; empty = the whole back buffer.
@@ -99,8 +108,10 @@ void draw_mesh(Mesh m, const Mat4& model, u32 tint = 0xFFFFFFFFu, bool cast_shad
 Instances instances_create(const Instance* data, u32 count);
 void instances_destroy(Instances b);
 // Draws instances first .. first + count - 1 of b with mesh m (opaque only). center / radius: a world
-// bounding sphere of all of them (frustum and shadow culling).
-void draw_instanced(Mesh m, Instances b, u32 first, u32 count, Vec3 center, f32 radius, bool cast_shadow = true);
+// bounding sphere of all of them (frustum and shadow culling). shadow_far (optional): a simpler mesh
+// for the shadow cascades after the first (their texels are too big for the details).
+void draw_instanced(Mesh m, Instances b, u32 first, u32 count, Vec3 center, f32 radius, bool cast_shadow = true,
+                    Mesh shadow_far = Mesh());
 void end_frame();
 
 // Matrices of the current frame (valid after begin_frame).

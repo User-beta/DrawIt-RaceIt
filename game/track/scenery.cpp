@@ -218,7 +218,9 @@ bool blocked(const Scenery& s, Vec2 q, u8 bits) { return (scenery_mask_at(s, q) 
 // ---------------------------------------------------------------------------------------------
 // Climate and looks
 
-enum class Region : u8 { North, Central, Mediterranean, Desert, Tropical, Other };
+// Upland: wooded hills of central Europe (the Eifel, the Ardennes, Styria): white and cream rendered
+// villages under dark slate roofs.
+enum class Region : u8 { North, Central, Mediterranean, Desert, Tropical, Other, Upland };
 
 Region region_of(const CircuitDetail* d) {
     if (!d) return Region::Central;
@@ -234,11 +236,13 @@ Region region_of(const CircuitDetail* d) {
 const u32 WALLS_NORTH[] = {rgba(150, 82, 60), rgba(168, 98, 72), rgba(132, 72, 54), rgba(226, 222, 212), rgba(196, 190, 176), rgba(186, 120, 90)};
 const u32 WALLS_CENTRAL[] = {rgba(232, 226, 210), rgba(222, 210, 180), rgba(236, 228, 206), rgba(204, 196, 182), rgba(226, 214, 196), rgba(176, 172, 166)};
 const u32 WALLS_MED[] = {rgba(238, 222, 190), rgba(226, 186, 128), rgba(228, 176, 146), rgba(242, 238, 228), rgba(236, 214, 160), rgba(222, 200, 172)};
+const u32 WALLS_UPLAND[] = {rgba(238, 236, 228), rgba(226, 220, 204), rgba(232, 226, 208), rgba(214, 210, 202), rgba(222, 206, 178), rgba(196, 186, 170)};
 const u32 WALLS_DESERT[] = {rgba(222, 202, 166), rgba(238, 234, 222), rgba(212, 192, 160), rgba(230, 218, 196), rgba(204, 184, 150), rgba(242, 240, 234)};
 const u32 WALLS_OTHER[] = {rgba(232, 230, 224), rgba(204, 202, 196), rgba(222, 212, 196), rgba(186, 186, 184), rgba(240, 238, 232), rgba(214, 206, 192)};
 const u32 ROOFS_TILE[] = {rgba(176, 88, 58), rgba(156, 78, 52), rgba(190, 104, 70), rgba(140, 70, 50)};
 const u32 ROOFS_SLATE[] = {rgba(74, 76, 84), rgba(92, 90, 92), rgba(120, 64, 48), rgba(84, 86, 96)};
 const u32 ROOFS_FLAT[] = {rgba(112, 110, 106), rgba(134, 132, 126), rgba(96, 96, 98), rgba(150, 148, 142)};
+const u32 STONE[] = {rgba(150, 140, 124), rgba(136, 130, 122), rgba(164, 150, 128)};
 const u32 CLAD[] = {rgba(206, 208, 210), rgba(160, 172, 186), rgba(186, 190, 176), rgba(226, 226, 222), rgba(140, 150, 160)};
 const u32 SEATS[][2] = {{rgba(40, 90, 170), rgba(220, 222, 226)}, {rgba(180, 40, 40), rgba(220, 220, 220)},
                         {rgba(40, 120, 70), rgba(222, 200, 60)},  {rgba(120, 124, 130), rgba(40, 90, 170)},
@@ -680,6 +684,8 @@ BuildingStyle style_of(Str t, f32 area, f32 h, bool pit) {
     static const char* const sheds[] = {"shed", "garage", "toilets", "kiosk", "carport", "container", "bunker",
                                         "transformer_tower", "ruins"};
     if (str_eq(t, "roof")) return BuildingStyle::Canopy;
+    if (str_eq(t, "church") || str_eq(t, "chapel") || str_eq(t, "cathedral")) return BuildingStyle::Church;
+    if ((str_eq(t, "castle") || str_eq(t, "tower")) && area < 400.0f) return BuildingStyle::Tower;
     for (const char* x : sheds)
         if (str_eq(t, x)) return BuildingStyle::Shed;
     for (const char* x : houses)
@@ -734,6 +740,7 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
     switch (b.region) {
         case Region::North: walls = WALLS_NORTH; break;
         case Region::Central: walls = WALLS_CENTRAL; break;
+        case Region::Upland: walls = WALLS_UPLAND; break;
         case Region::Mediterranean: walls = WALLS_MED; break;
         case Region::Desert: walls = WALLS_DESERT; break;
         default: walls = WALLS_OTHER; break;
@@ -767,6 +774,13 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
         case BuildingStyle::Canopy:
             bd.wall = style == BuildingStyle::Canopy ? rgba(200, 200, 198) : scale_rgb(pick(walls, 6, h1), 0.92f);
             bd.roof = tiles ? pick(ROOFS_TILE, 4, h2) : pick(ROOFS_SLATE, 4, h2);
+            break;        case BuildingStyle::Church:
+            bd.wall = pick(walls, 3, h1);
+            bd.roof = tiles ? pick(ROOFS_TILE, 4, h2) : rgba(70, 74, 84);
+            break;
+        case BuildingStyle::Tower:
+            bd.wall = pick(STONE, 3, h1);
+            bd.roof = bd.wall;
             break;
     }
     // Pitched roofs on near-rectangular houses and sheds (and where the map says so).
@@ -779,10 +793,21 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
     bool rectish = area > 0.8f * (4.0f * hl * hs);
     bool want_pitch = !flat_tag && (pitched_tag || ((style == BuildingStyle::House || style == BuildingStyle::Shed) &&
                                                      b.region != Region::Desert && area < 400.0f));
+    if (style == BuildingStyle::Tower) want_pitch = false;
+    if (style == BuildingStyle::Church) want_pitch = true;
     if (want_pitch && rectish && hs > 1.5f && hs < 12.0f) {
-        bd.ridge = Clamp(hs * 0.62f, 1.0f, 4.5f);
+        // Slate country builds steeper roofs.
+        f32 k = b.region == Region::Upland || b.region == Region::North ? 0.85f : 0.62f;
+        bd.ridge = Clamp(hs * (style == BuildingStyle::Church ? 1.1f : k), 1.0f, style == BuildingStyle::Church ? 9.0f : 5.5f);
         bd.ridge_dir = ax;
+        // Churches: a square tower at one end of the nave, on the side away from the hash.
+        if (style == BuildingStyle::Church && hl > 4.0f) {
+            bd.tower = Clamp(hs * 1.15f, 3.5f, 8.0f);
+            f32 end = (h1 & 1u) ? 1.0f : -1.0f;
+            bd.tower_c = rc + ax * (end * (hl - bd.tower * 0.5f));
+        }
     }
+    if (style == BuildingStyle::Church && !bd.ridge) bd.style = style = BuildingStyle::House;
     // Garages: doors on the edge facing door_towards (the pit lane or the track).
     if (style == BuildingStyle::Garage) {
         if (door_edge_hint >= 0) {
@@ -803,6 +828,13 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
     u32 idx = s.buildings.count - 1;
     b.add_to_chunk(c, idx, &SceneryChunk::buildings);
     for (Grid8& g : mask_grids(s)) fill_poly1(g, p, n, SCENERY_BUILT);
+    if (style == BuildingStyle::Tower) {
+        // A castle keep stands in an open courtyard inside its curtain wall (no trees there).
+        Vec2 ring[16];
+        f32 rr = scenery_keep_wall_radius(bd) + 4.0f;
+        for (int k = 0; k < 16; k++) ring[k] = c + Vec2(cosf((f32)k * 0.3926991f), sinf((f32)k * 0.3926991f)) * rr;
+        for (Grid8& g : mask_grids(s)) fill_poly1(g, ring, 16, SCENERY_BUILT);
+    }
     return true;
 }
 
@@ -938,7 +970,7 @@ TreeKind pick_kind(const Scenery& s, u32 h, bool wood, u8 leaf) {
     if (wood) {
         if (leaf == 1) return r < 0.9f ? TreeKind::Conifer : TreeKind::Broadleaf;
         if (leaf == 2) return r < 0.95f ? TreeKind::Broadleaf : TreeKind::Conifer;
-        if (leaf == 3) return r < 0.5f ? TreeKind::Conifer : TreeKind::Broadleaf;
+        if (leaf == 3) return r < Max(0.5f, s.conifer_share) ? TreeKind::Conifer : TreeKind::Broadleaf;
         return r < s.conifer_share ? TreeKind::Conifer : TreeKind::Broadleaf;
     }
     if (r < s.palm_share) return TreeKind::Palm;
@@ -1306,6 +1338,8 @@ void scenery_build(const TrackWorld& w, const CircuitDetail* detail, Scenery* ou
     s.real = real;
     Builder b(s, w, real ? detail : nullptr);
     b.region = region_of(b.d);
+    if (real && w.terrain.landscape == TerrainLandscape::ForestHills && (b.region == Region::North || b.region == Region::Central))
+        b.region = Region::Upland;
 
     // Chunks over the terrain's main area.
     Vec2 amin = w.terrain.area_min, amax = w.terrain.area_max;
@@ -1426,6 +1460,8 @@ void scenery_chunk_trees(const Scenery& s, i32 cx, i32 cy, SceneryDensity d, Arr
             if (p <= 0.0f || rnd(h, 13, 0x7u) >= p) continue;
             u8 m = scenery_mask_at(s, q);
             if (m & 0x0F) continue;
+            // Leaf type: the detail area's woods (mask bits), else the wide raster or the landscape preset.
+            if (wood && s.real && !(m >> 4)) m |= (u8)(terrain_leaf(t, q) << 4);
             TreeKind kind = land == TerrainLand::Scrub ? (rnd(h, 14, 0x9u) < 0.8f ? TreeKind::Bush : TreeKind::Broadleaf)
                                                        : pick_kind(s, hash3(h, 15u, 0xbu), wood, (u8)(m >> 4));
             SceneryTree tr = make_tree(kind, Vec3(0, 0, 0), h, wood);

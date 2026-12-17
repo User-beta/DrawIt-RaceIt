@@ -41,6 +41,76 @@ bool thread_start(void (*fn)(void* user), void* user) {
     return true;
 }
 
+namespace {
+struct ParallelRun {
+    void (*fn)(void*, u32);
+    void* user;
+    u32 count;
+    volatile long next;
+};
+DWORD WINAPI parallel_worker(void* p) {
+    ParallelRun* r = (ParallelRun*)p;
+    for (;;) {
+        u32 i = (u32)InterlockedIncrement(&r->next) - 1u;
+        if (i >= r->count) break;
+        r->fn(r->user, i);
+    }
+    return 0;
+}
+}  // namespace
+
+void parallel_for(u32 count, void (*fn)(void* user, u32 index), void* user) {
+    if (!count) return;
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    u32 workers = Min((u32)Max(1, (i32)si.dwNumberOfProcessors) - 1u, Min(count - 1u, 15u));
+    ParallelRun r = {fn, user, count, 0};
+    HANDLE threads[15];
+    u32 started = 0;
+    for (u32 i = 0; i < workers; i++) {
+        threads[started] = CreateThread(nullptr, 0, parallel_worker, &r, 0, nullptr);
+        if (threads[started]) started++;
+    }
+    parallel_worker(&r);
+    if (started) WaitForMultipleObjects(started, threads, TRUE, INFINITE);
+    for (u32 i = 0; i < started; i++) CloseHandle(threads[i]);
+}
+
+namespace {
+struct JobStart {
+    void (*fn)(void*);
+    void* user;
+};
+DWORD WINAPI job_main(void* p) {
+    JobStart s = *(JobStart*)p;
+    mem_free(p);
+    s.fn(s.user);
+    return 0;
+}
+}  // namespace
+
+bool job_start(Job* job, void (*fn)(void* user), void* user) {
+    JobStart* s = (JobStart*)mem_alloc(sizeof(JobStart));
+    s->fn = fn;
+    s->user = user;
+    HANDLE h = CreateThread(nullptr, 0, job_main, s, 0, nullptr);
+    if (!h) {
+        mem_free(s);
+        job->handle = nullptr;
+        fn(user);  // no thread: run it now
+        return false;
+    }
+    job->handle = h;
+    return true;
+}
+
+void job_wait(Job* job) {
+    if (!job->handle) return;
+    WaitForSingleObject((HANDLE)job->handle, INFINITE);
+    CloseHandle((HANDLE)job->handle);
+    job->handle = nullptr;
+}
+
 u32 process_id() { return (u32)GetCurrentProcessId(); }
 
 bool run_program(Str exe, Str args) {

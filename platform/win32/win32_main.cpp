@@ -11,6 +11,7 @@
 #include "../../engine/base/log.h"
 #include "../../engine/gfx/gfx.h"
 #include "../../engine/input/input.h"
+#include "../../engine/perf.h"
 #include "version.h"
 
 namespace {
@@ -162,7 +163,10 @@ void run_frame() {
     win32::gamepad_poll();
     win32::gfx_begin_frame();
     game_frame(dt);
-    win32::gfx_present(g.vsync);
+    {
+        perf::Scope ps(perf::Present);
+        win32::gfx_present(g.vsync);
+    }
 
     if (g.frame_cap > 0) {
         f64 period = 1.0 / g.frame_cap;
@@ -459,7 +463,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         if (g.dpi_scale <= 0) g.dpi_scale = 1;
         g.width = width;
         g.height = height;
-        if (!win32::gfx_init(nullptr, width, height, warp, gfx_debug)) {
+        f64 tg = plat::now_seconds();
+        bool gfx_ok = win32::gfx_init(nullptr, width, height, warp, gfx_debug);
+        LOG_INFO("Graphics started in %.0f ms", (plat::now_seconds() - tg) * 1000.0);
+        if (!gfx_ok) {
             LOG_ERROR("Graphics could not start");
             return 3;
         }
@@ -467,7 +474,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         for (int frame = 0; frame < 100000; frame++) {
             win32::gfx_begin_frame();
             game_frame(1.0 / 60.0);
-            win32::gfx_present(false);
+            {
+                perf::Scope ps(perf::Present);
+                win32::gfx_present(false);
+            }
             i32 code = 0;
             if (game_headless_done(&code)) {
                 exit_code = code;

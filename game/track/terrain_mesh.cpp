@@ -115,7 +115,7 @@ void canopy_uv(const TrackTerrain& t, Vec2 q, f32 forest, f32* u, f32* v) {
     u8 leaf = terrain_leaf(t, q);
     if (leaf == 1) *v = 0.92f;
     else if (leaf == 2) *v = 0.08f;
-    else if (leaf == 3) *v = 0.55f;
+    else if (leaf == 3) *v = t.landscape == TerrainLandscape::ForestHills ? 0.72f : 0.55f;
     else *v = t.landscape == TerrainLandscape::ForestHills ? 0.7f : t.landscape == TerrainLandscape::Mediterranean ? 0.6f : 0.3f;
 }
 
