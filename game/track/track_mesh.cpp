@@ -86,8 +86,9 @@ Vec3 side_dir(const TrackWorld& w, u32 i, int side) { return track_dir_to_world(
 
 u32 next_pt(const TrackWorld& w, u32 i) { return i + 1 < w.pts.count ? i + 1 : 0; }
 
-// Road surface normal at point i: tilted along the travel by the grade (the road is flat across).
-Vec3 road_normal(const TrackWorld& w, u32 i) {
+// Road surface normal at point i: tilted along the travel by the grade and across by the bank (unless
+// banked is false: the run-off strips have their own cross slope).
+Vec3 road_normal(const TrackWorld& w, u32 i, bool banked = true) {
     u32 n = w.pts.count;
     u32 a = i, b = i;
     if (w.closed) {
@@ -99,12 +100,13 @@ Vec3 road_normal(const TrackWorld& w, u32 i) {
     }
     f32 ds = distance(w.pts[a], w.pts[b]);
     f32 slope = ds > 1e-3f ? (w.height[b] - w.height[a]) / ds : 0.0f;
-    return normalize(Vec3(0, 1, 0) - track_dir_to_world(w.dir[i]) * slope);
+    f32 bank = banked && i < w.bank.count ? tanf(w.bank[i]) : 0.0f;
+    return normalize(Vec3(0, 1, 0) - track_dir_to_world(w.dir[i]) * slope - side_dir(w, i, 1) * bank);
 }
 
 // Normal of a run-off strip sloping from height h0 at offset e0 to h1 at e1 on one side.
 Vec3 strip_normal(const TrackWorld& w, u32 i, int side, f32 e0, f32 h0, f32 e1, f32 h1) {
-    Vec3 n = road_normal(w, i);
+    Vec3 n = road_normal(w, i, false);
     f32 cs = e1 - e0 > 0.01f ? (h1 - h0) / (e1 - e0) : 0.0f;
     return normalize(n - side_dir(w, i, side) * cs);
 }
@@ -143,8 +145,8 @@ void build_road(const TrackWorld& w, MeshPart* part) {
     strip(part, w, [&](u32 i, f32 s, EdgeVert* a, EdgeVert* b) {
         f32 el = road_edge(w, i, 0), er = road_edge(w, i, 1);
         f32 y = w.height[i] + w.lift[i];
-        a->pos = side_pos(w, i, 0, el, y);
-        b->pos = side_pos(w, i, 1, er, y);
+        a->pos = side_pos(w, i, 0, el, y + track_bank_rise(w, i, 0, el));
+        b->pos = side_pos(w, i, 1, er, y + track_bank_rise(w, i, 1, er));
         a->normal = b->normal = road_normal(w, i);
         a->u = -el / ROAD_TEX_M;
         b->u = er / ROAD_TEX_M;
@@ -159,8 +161,8 @@ void build_lines(const TrackWorld& w, MeshPart* part) {
         strip(part, w, [&](u32 i, f32 s, EdgeVert* a, EdgeVert* b) {
             if (!w.side[sd][i].line) return false;
             f32 y = w.height[i] + w.lift[i] + LINE_Y;
-            a->pos = side_pos(w, i, sd, hw - LINE_IN_M, y);
-            b->pos = side_pos(w, i, sd, hw - LINE_OUT_M, y);
+            a->pos = side_pos(w, i, sd, hw - LINE_IN_M, y + track_bank_rise(w, i, sd, hw - LINE_IN_M));
+            b->pos = side_pos(w, i, sd, hw - LINE_OUT_M, y + track_bank_rise(w, i, sd, hw - LINE_OUT_M));
             a->normal = b->normal = road_normal(w, i);
             a->u = (hw - LINE_IN_M) / ROAD_TEX_M;
             b->u = (hw - LINE_OUT_M) / ROAD_TEX_M;
@@ -198,6 +200,7 @@ void build_band(const TrackWorld& w, MeshPart* part, f32 s) {
         Vec3 p0, f0, r0, p1, f1, r1;
         track_frame(w, s0, &p0, &f0, &r0);
         track_frame(w, s1, &p1, &f1, &r1);
+        f32 bank0 = tanf(track_bank_at(w, s0)), bank1 = tanf(track_bank_at(w, s1));
         for (u32 c = 0; c < cols; c++) {
             f32 l0 = -hw + w.width * (f32)c / (f32)cols;
             f32 l1 = -hw + w.width * (f32)(c + 1) / (f32)cols;
@@ -205,7 +208,7 @@ void build_band(const TrackWorld& w, MeshPart* part, f32 s) {
             Vec3 q[4] = {p0 + r0 * l0, p0 + r0 * l1, p1 + r1 * l0, p1 + r1 * l1};
             u32 id[4];
             for (int k = 0; k < 4; k++) {
-                q[k].y = ((k & 2) ? p1.y : p0.y) + y;
+                q[k].y = ((k & 2) ? p1.y : p0.y) + y + ((k & 1) ? l1 : l0) * ((k & 2) ? bank1 : bank0);
                 id[k] = add_vert(part, q[k], UP, (k & 1) ? 1.0f : 0.0f, (k & 2) ? 1.0f : 0.0f, color);
             }
             quad_facing(part, id[0], id[1], id[2], id[3], UP);
@@ -231,7 +234,8 @@ void build_kerbs(const TrackWorld& w, MeshPart* part) {
                 f32 v0 = lerpf(sa, sb, f0) / KERB_TEX_ALONG_M, v1 = lerpf(sa, sb, f1) / KERB_TEX_ALONG_M;
                 Vec3 away0 = side_dir(w, i0, sd), away1 = side_dir(w, i1, sd);
                 Vec3 away = normalize(lerp(away0, away1, (f0 + f1) * 0.5f));
-                Vec3 ramp_n = normalize(UP - away * slope);
+                Vec3 top_n = road_normal(w, f0 < 0.5f ? i0 : i1);  // the kerb lies on the banked plane
+                Vec3 ramp_n = normalize(top_n - away * slope);
                 // Cross-section points at both ends of the stripe.
                 Vec3 pa[3], pb[3];
                 for (int c = 0; c < 3; c++) {
@@ -242,9 +246,13 @@ void build_kerbs(const TrackWorld& w, MeshPart* part) {
                 f32 ys[3] = {KERB_EDGE_Y, TRACK_KERB_H, TRACK_KERB_H};
                 f32 lift0 = lerpf(w.lift[i0] + w.height[i0], w.lift[i1] + w.height[i1], f0);
                 f32 lift1 = lerpf(w.lift[i0] + w.height[i0], w.lift[i1] + w.height[i1], f1);
+                f32 rise0[3], rise1[3];
                 for (int c = 0; c < 3; c++) {
-                    pa[c].y = ys[c] + lift0;
-                    pb[c].y = ys[c] + lift1;
+                    f32 r0 = track_bank_rise(w, i0, sd, offs[c]), r1 = track_bank_rise(w, i1, sd, offs[c]);
+                    rise0[c] = lerpf(r0, r1, f0);
+                    rise1[c] = lerpf(r0, r1, f1);
+                    pa[c].y = ys[c] + lift0 + rise0[c];
+                    pb[c].y = ys[c] + lift1 + rise1[c];
                 }
                 f32 us[3] = {0.0f, TRACK_KERB_RAMP / KERB_TEX_ACROSS_M, TRACK_KERB_W / KERB_TEX_ACROSS_M};
                 // Ramp.
@@ -254,15 +262,15 @@ void build_kerbs(const TrackWorld& w, MeshPart* part) {
                 u32 b1 = add_vert(part, pb[1], ramp_n, us[1], v1, color);
                 quad_facing(part, a0, b0, a1, b1, UP);
                 // Top.
-                a0 = add_vert(part, pa[1], UP, us[1], v0, color);
-                b0 = add_vert(part, pa[2], UP, us[2], v0, color);
-                a1 = add_vert(part, pb[1], UP, us[1], v1, color);
-                b1 = add_vert(part, pb[2], UP, us[2], v1, color);
+                a0 = add_vert(part, pa[1], top_n, us[1], v0, color);
+                b0 = add_vert(part, pa[2], top_n, us[2], v0, color);
+                a1 = add_vert(part, pb[1], top_n, us[1], v1, color);
+                b1 = add_vert(part, pb[2], top_n, us[2], v1, color);
                 quad_facing(part, a0, b0, a1, b1, UP);
                 // Outer face down into the grass.
                 Vec3 da = pa[2], db = pb[2];
-                da.y = lift0 + GRASS_Y;
-                db.y = lift1 + GRASS_Y;
+                da.y = lift0 + rise0[2] + GRASS_Y;
+                db.y = lift1 + rise1[2] + GRASS_Y;
                 a0 = add_vert(part, pa[2], away, us[2], v0, color);
                 b0 = add_vert(part, da, away, us[2] + 0.05f, v0, color);
                 a1 = add_vert(part, pb[2], away, us[2], v1, color);
@@ -288,7 +296,7 @@ void build_grass(const TrackWorld& w, MeshPart* part) {
             if (t.outer <= hw + 0.1f) return false;
             f32 e1 = Min(ka, t.outer);
             f32 h1 = track_side_height(w, i, sd, e1);
-            a->pos = side_pos(w, i, sd, hw - 0.3f, w.height[i] + GRASS_Y);
+            a->pos = side_pos(w, i, sd, hw - 0.3f, w.height[i] + track_bank_rise(w, i, sd, hw - 0.3f) + GRASS_Y);
             b->pos = side_pos(w, i, sd, e1, h1 + GRASS_Y);
             a->normal = b->normal = road_normal(w, i);
             planar_uv(a);
@@ -298,9 +306,10 @@ void build_grass(const TrackWorld& w, MeshPart* part) {
         strip(part, w, [&](u32 i, f32, EdgeVert* a, EdgeVert* b) {
             const TrackSide& t = w.side[sd][i];
             if (t.outer <= ka + 0.1f) return false;
-            a->pos = side_pos(w, i, sd, ka, w.height[i] + GRASS_Y);
+            f32 h0 = track_side_height(w, i, sd, ka);  // the banked kerb edge
+            a->pos = side_pos(w, i, sd, ka, h0 + GRASS_Y);
             b->pos = side_pos(w, i, sd, t.outer, t.edge_h + GRASS_Y);
-            a->normal = b->normal = strip_normal(w, i, sd, ka, w.height[i], t.outer, t.edge_h);
+            a->normal = b->normal = strip_normal(w, i, sd, ka, h0, t.outer, t.edge_h);
             planar_uv(a);
             planar_uv(b);
             return true;

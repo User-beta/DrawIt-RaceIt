@@ -956,6 +956,10 @@ void terrain_build_track(TrackWorld* wp, const TrackLand* land) {
                         if (d <= side.outer) {
                             // Under the strip: the nearest point of each leg, the lowest leg wins.
                             f32 h = lerpf(track_side_height(w, sa, sd, d), track_side_height(w, sb, sd, d), ft) - TERRAIN_UNDER_ROAD;
+                            // A banked road curves across the carve cells (a cone in a corner) and the
+                            // cells past its low edge average the corner's edges: sink by tan(bank)
+                            // metres more so the interpolated land stays under the low kerb.
+                            if (w.bank.count) h -= fabsf(tanf(lerpf(w.bank[sa], w.bank[sb], ft)));
                             int slot = -1;
                             for (int k = 0; k < 2; k++) {
                                 if (s.in_i[k] < 0) continue;

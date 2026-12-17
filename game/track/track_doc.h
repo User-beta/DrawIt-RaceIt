@@ -21,6 +21,22 @@ constexpr u32 TRACK_MAX_CTRL = 400;
 constexpr u32 TRACK_MAX_CROSSINGS = 32;      // more makes the shape invalid (a scribble, not a track)
 constexpr f32 TRACK_MAX_COORD = 100000.0f;  // metres from the origin; the share-code range
 constexpr u32 TRACK_NAME_MAX = 40;  // bytes of UTF-8
+constexpr u32 TRACK_MAX_BANKS = 64;          // banked corners per document
+constexpr f32 TRACK_BANK_MAX_DEG = 35.0f;    // steepest bank a document can hold (real or drawn)
+constexpr f32 TRACK_BANK_EDIT_MAX_DEG = 30.0f;  // the editor's slider
+
+// A banked corner (game/track/track_banking.h builds the per-point profile from these).
+//   at:   lap fraction 0..1 (of the A-to-B distance on rally stages) of the corner's apex. With half 0
+//         it binds to the shape's corner whose apex is nearest (drawn tracks: the editor's corner list).
+//   deg:  bank in degrees, positive = the outside edge of the corner is high (normal banking),
+//         negative = off-camber. 0 = the corner keeps the automatic mild camber.
+//   half: > 0 = full bank over at +- half metres along the lap, whatever corner is there (real
+//         circuits, data/tracks/world/banking.json), instead of the bound corner's span.
+struct TrackBank {
+    f32 at = 0;
+    f32 deg = 0;
+    f32 half = 0;
+};
 
 struct TrackLimits {
     f32 min_length, max_length, default_length;
@@ -40,14 +56,19 @@ struct TrackDoc {
     u8 generator = 0;          // 0 = drawn by hand, else (u8)TrackGenerator + 1; information only
     u32 seed = 0;
     u8 terrain = 0;            // TerrainStyle (terrain.h): 0 = rolling hills (seeded by `seed`), 1 = flat
+    Array<TrackBank> banks;    // banked corners, sorted by `at` (empty = automatic camber only)
 };
 
 inline bool track_closed(const TrackDoc& d) { return d.kind != TrackKind::Rally; }
 void track_doc_copy(const TrackDoc& src, TrackDoc* dst);
 bool track_doc_equal(const TrackDoc& a, const TrackDoc& b);  // every field, control points exactly
 // Clamps length / width / smoothing into the kind's limits and the name to TRACK_NAME_MAX bytes (on a
-// UTF-8 character boundary); drops control points beyond TRACK_MAX_CTRL.
+// UTF-8 character boundary); drops control points beyond TRACK_MAX_CTRL. Banks: non-finite or zero
+// entries are dropped, at is wrapped into 0..1, deg clamped to +-TRACK_BANK_MAX_DEG, half to 0..2000 m,
+// sorted by at, at most TRACK_MAX_BANKS.
 void track_doc_sanitize(TrackDoc* doc);
+// Only the banks part of track_doc_sanitize (real circuits are longer than a drawn track may be).
+void track_banks_sanitize(Array<TrackBank>* banks);
 
 enum class TrackIssueType : u8 {
     TooFewPoints,   // fewer than 3 control points (2 for rally): nothing can be built
@@ -101,17 +122,21 @@ void track_shape_sample(const TrackShape& s, f32 dist, Vec2* pos, Vec2* dir);
 // is closed (a last point near the first is merged); rally keeps it open. Returns false if the stroke
 // is too short or too small to be a track.
 bool track_from_stroke(const Vec2* pts, u32 n, TrackKind kind, Array<Vec2>* ctrl);
-// Drive the other way: reverses the control points; closed loops keep ctrl[0] as the start.
+// Drive the other way: reverses the control points; closed loops keep ctrl[0] as the start. Banked
+// corners move with their corners (at -> 1 - at).
 void track_reverse(TrackDoc* doc);
 
 // Files (.drawit, JSON): {"format":"drawit-track","version":1,"name","kind":"circuit|kart|rally",
 // "length","width","smoothing","generator","seed","terrain":"hills|flat" (optional, default hills),
-// "points":[[x,y],...]}. Numbers use the shortest exact text, so save + load gives an equal document.
+// "banks":[[at,deg],[at,deg,half],...] (optional, default none), "points":[[x,y],...]}. Numbers use the
+// shortest exact text, so save + load gives an equal document.
 void track_to_json(const TrackDoc& doc, StrBuf* out);
 bool track_from_json(Str text, TrackDoc* doc);
 
-// Share codes "DRT1-...". A flat terrain adds one trailing byte (hilly tracks keep the old codes). Values are quantized (length to 1 m, width to 0.1 m, smoothing to 1/100,
-// points to 0.1 m as delta svarints), so a decoded document re-encodes to exactly the same code.
+// Share codes "DRT1-...". A flat terrain adds one trailing byte (hilly tracks keep the old codes); banked
+// corners add the terrain byte (0 or 1), a count and per corner at (1/10000), deg (1/2) and half (1 m).
+// Values are quantized (length to 1 m, width to 0.1 m, smoothing to 1/100, points to 0.1 m as delta
+// svarints), so a decoded document re-encodes to exactly the same code.
 void track_to_share_code(const TrackDoc& doc, StrBuf* out);
 bool track_from_share_code(Str code, TrackDoc* doc);
 
