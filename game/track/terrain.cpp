@@ -625,13 +625,15 @@ void build_land_raster(TrackTerrain* t, const CircuitDetail& d) {
             Vec2 c(0, 0);
             for (u32 i = 0; i < s.count; i++) c += d.pts[s.first + i];
             c = c / (f32)s.count;
-            const f32 R = 60.0f;
-            i32 x0 = Max(0, (i32)floorf((c.x - R - r.origin.x) / cell)), x1 = Min(r.w - 1, (i32)floorf((c.x + R - r.origin.x) / cell));
-            i32 y0 = Max(0, (i32)floorf((c.y - R - r.origin.y) / cell)), y1 = Min(r.h - 1, (i32)floorf((c.y + R - r.origin.y) / cell));
+            // As wide as the scenery's tree-free ring around the keep (its wall radius + 70 m), so no bare
+            // forest floor shows between the grass and the woods.
+            const f32 R = 112.0f;
+            i32 x0 = Max(0, (i32)floorf((c.x - R - 2.0f - r.origin.x) / cell)), x1 = Min(r.w - 1, (i32)floorf((c.x + R + 2.0f - r.origin.x) / cell));
+            i32 y0 = Max(0, (i32)floorf((c.y - R - 2.0f - r.origin.y) / cell)), y1 = Min(r.h - 1, (i32)floorf((c.y + R + 2.0f - r.origin.y) / cell));
             for (i32 y = y0; y <= y1; y++)
                 for (i32 x = x0; x <= x1; x++) {
                     Vec2 q = r.origin + Vec2(((f32)x + 0.5f) * cell, ((f32)y + 0.5f) * cell);
-                    // An irregular edge, 40..64 m out.
+                    // An irregular edge, 92..114 m out.
                     f32 an = atan2f(q.y - c.y, q.x - c.x);
                     f32 rr = R - 9.0f + 7.0f * sinf(3.0f * an + 1.3f) + 4.0f * sinf(5.0f * an + 0.4f);
                     if (length_sq(q - c) < rr * rr) t->land[(u32)(y * r.w + x)] = (u8)TerrainLand::Grass;
