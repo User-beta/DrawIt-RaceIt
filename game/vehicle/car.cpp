@@ -1013,6 +1013,21 @@ i32 sd_auto_gear(const StandardParams& sp, f32 speed) {
 f32 sd_low_bonus(f32 u) { return 1.0f + SD_LOW_BONUS * saturate(1.0f - Max(fabsf(u), SD_MIN_SPEED) / SD_LOW_FADE); }
 f32 sd_hold_bonus(f32 t) { return 1.0f + SD_HOLD_BONUS * saturate(t / SD_HOLD_TIME); }
 
+// Banking (ours, not in the model): a banked corner lets the car turn harder. The ground normal leans
+// towards the inside of a banked turn; its sideways part (the sine of the bank, taken in the turn's
+// direction) times gravity is added to the lateral budget, x SD_BANK_GAIN for the extra load the bank
+// puts on the tyres. Bounded: at most SD_BANK_HELP_MAX (about 37 deg), and off-camber costs at most
+// SD_BANK_COST_MAX (about 6 deg) so it never takes the grip away. turn: +1 left, -1 right, 0 none.
+constexpr f32 SD_BANK_GAIN = 1.5f;
+constexpr f32 SD_BANK_HELP_MAX = 0.6f;
+constexpr f32 SD_BANK_COST_MAX = 0.1f;
+f32 sd_bank_bonus(Vec3 normal, Vec3 right, f32 turn) {
+    if (turn == 0.0f || !isfinite(normal.x) || !isfinite(normal.z)) return 0.0f;
+    // Left turn: the centre of the turn is on the left (-right); a normal leaning left helps.
+    f32 help = -dot(normal, right) * turn;
+    return SD_BANK_GAIN * GRAVITY * Clamp(help, -SD_BANK_COST_MAX, SD_BANK_HELP_MAX);
+}
+
 // S(Q): 0 at a standstill, 1 from about 0.4 x the top speed (steering rate and low-speed lock).
 f32 sd_speed_share(const StandardParams& sp, f32 speed) {
     f32 j = Clamp(0.4f * SD_TOP * sp.top, 13.0f, 32.0f);
@@ -1255,7 +1270,9 @@ void standard_step(CarState* s, CarClass c, const CarParams& p, const Geo& geo, 
     // Grip budget (5.1) and the requested yaw rate (5.2).
     const f32 ua = fabsf(u1);
     const f32 um = Max(ua, SD_MIN_SPEED);
-    const f32 budget = SD_LAT * sp.grip * sf.mu * sd_low_bonus(ua) * sd_hold_bonus(s->hold_time);
+    const f32 turn = shaped == 0.0f || was_air ? 0.0f : ((shaped > 0.0f) == (u1 < -0.3f) ? 1.0f : -1.0f);
+    const f32 budget = SD_LAT * sp.grip * sf.mu * sd_low_bonus(ua) * sd_hold_bonus(s->hold_time) +
+                       sd_bank_bonus(gc.normal, r, turn);
     s->grip_cap = budget;
     const f32 lock_share = sp.slow_lock + (1.0f - sp.slow_lock) * sq;
     const f32 delta = shaped * sd_max_angle(budget, ua) * lock_share;
