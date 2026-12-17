@@ -225,7 +225,10 @@ float4 ps_main(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
         // darker and bluer than broad leaves.
         float m = vnoise(i.world.xz * 0.085) * 0.55 + vnoise(i.world.xz * 0.29 + 5.0) * 0.45;
         float3 broad = float3(0.075, 0.140, 0.030), needle = float3(0.030, 0.062, 0.026);
-        float3 crown = lerp(broad, needle, i.uv.y) * (0.55 + 0.9 * m);
+        // Stands of a few hundred metres: lighter beech among the spruce, darker and brighter patches.
+        float st = vnoise(i.world.xz * 0.0065 + 3.0);
+        float needles = saturate(i.uv.y + (st - 0.5) * 0.9);
+        float3 crown = lerp(broad, needle, needles) * (0.55 + 0.9 * m) * (0.8 + 0.4 * vnoise(i.world.xz * 0.021 + 11.0));
         base = lerp(base, crown, saturate(i.uv.x * 1.25));
     }
     float ao = i.color.a;

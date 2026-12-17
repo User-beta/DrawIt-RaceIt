@@ -919,6 +919,12 @@ void build_underpass(const TrackWorld& w, const TrackStructure& s, MeshPart* top
             quad(con, at(L0, top_h), at(R0, top_h), at(R0 + back, top_h), at(L0 + back, top_h), UP, CONCRETE);
             quad(con, at(L0, f.h - 0.3f), at(L0 + back, f.h - 0.3f), at(L0 + back, top_h), at(L0, top_h), track_dir_to_world(-f.n), CONCRETE);
             quad(con, at(R0, f.h - 0.3f), at(R0 + back, f.h - 0.3f), at(R0 + back, top_h), at(R0, top_h), track_dir_to_world(f.n), CONCRETE);
+            // The bridge's parapet along the headwall's top edge: the track reads as crossing a bridge.
+            Vec2 in = normalize(fin.p - f.p) * WALL_T;
+            f32 ph = top_h + PARAPET_H;
+            quad(con, at(L0, top_h), at(R0, top_h), at(R0, ph), at(L0, ph), face, CONCRETE);
+            quad(con, at(L0 + in, top_h), at(R0 + in, top_h), at(R0 + in, ph), at(L0 + in, ph), -face, CONCRETE);
+            quad(con, at(L0, ph), at(R0, ph), at(R0 + in, ph), at(L0 + in, ph), UP, CONCRETE);
         }
         u += len;
     }

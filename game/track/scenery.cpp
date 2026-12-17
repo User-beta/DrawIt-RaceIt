@@ -795,9 +795,9 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
     bool want_pitch = !flat_tag && (pitched_tag || ((style == BuildingStyle::House || style == BuildingStyle::Shed) &&
                                                      b.region != Region::Desert && area < 400.0f));
     // Eifel villages: guest houses, small blocks, barns and workshops under pitched slate roofs too.
-    bool upland_pitch = !flat_tag && b.region == Region::Upland && h < 18.0f &&
+    bool upland_pitch = !flat_tag && b.region == Region::Upland && h < 22.0f &&
                         (((style == BuildingStyle::Apartment || style == BuildingStyle::Office || style == BuildingStyle::House ||
-                           style == BuildingStyle::Shed) && area < 1500.0f) ||
+                           style == BuildingStyle::Shed) && area < 2500.0f) ||
                          (style == BuildingStyle::Industrial && area < 1400.0f));
     if (upland_pitch) {
         want_pitch = true;
@@ -842,7 +842,8 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
     if (style == BuildingStyle::Tower) {
         // A castle keep stands in an open courtyard inside its curtain wall, on a clearing on its hill top.
         Vec2 ring[16];
-        f32 rr = scenery_keep_wall_radius(bd) + 36.0f;
+        f32 rr = scenery_keep_wall_radius(bd) + 70.0f;
+        s.keeps.push(c);
         for (int k = 0; k < 16; k++) ring[k] = c + Vec2(cosf((f32)k * 0.3926991f), sinf((f32)k * 0.3926991f)) * rr;
         for (Grid8& g : mask_grids(s)) fill_poly1(g, ring, 16, SCENERY_BUILT);
     }
@@ -1446,6 +1447,8 @@ void scenery_build(const TrackWorld& w, const CircuitDetail* detail, Scenery* ou
     }
 }
 
+constexpr f32 KEEP_LOW_WOODS_M = 260.0f;
+
 void scenery_chunk_trees(const Scenery& s, i32 cx, i32 cy, SceneryDensity d, Array<SceneryTree>* out) {
     out->clear();
     if (!s.world || cx < 0 || cy < 0 || cx >= s.cw || cy >= s.ch) return;
@@ -1494,6 +1497,12 @@ void scenery_chunk_trees(const Scenery& s, i32 cx, i32 cy, SceneryDensity d, Arr
             if (wood) {
                 tr.height *= s.wood_height;
                 tr.width *= s.wood_width;
+                // Lower woods on a castle hill: the keep stands above them, seen from afar.
+                for (Vec2 kp : s.keeps) {
+                    f32 dk = distance(kp, q);
+                    f32 u = dk / KEEP_LOW_WOODS_M;
+                    if (u < 1.0f) tr.height *= 0.25f + 0.75f * u * sqrtf(u);
+                }
             }
             if (!tree_spot_free(s, q, tr.width)) continue;
             // Trees on steep rock or in water would look wrong: skip slopes over 45 degrees.
