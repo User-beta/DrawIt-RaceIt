@@ -1027,6 +1027,7 @@ f32 sd_bank_bonus(Vec3 normal, Vec3 right, f32 turn) {
     f32 help = -dot(normal, right) * turn;
     return SD_BANK_GAIN * GRAVITY * Clamp(help, -SD_BANK_COST_MAX, SD_BANK_HELP_MAX);
 }
+f32 sd_bank_bonus_angle(f32 help_rad) { return SD_BANK_GAIN * GRAVITY * Clamp(sinf(help_rad), -SD_BANK_COST_MAX, SD_BANK_HELP_MAX); }
 
 // S(Q): 0 at a standstill, 1 from about 0.4 x the top speed (steering rate and low-speed lock).
 f32 sd_speed_share(const StandardParams& sp, f32 speed) {
@@ -1693,6 +1694,10 @@ f32 car_max_brake_decel(CarClass c, Handling h, f32 speed) {
     f32 mu = Clamp(ty.mu_long - ty.load_sens * (load * 0.25f - ty.load_ref), ty.mu_min, ty.mu_long * 1.15f);
     f32 drag = 0.5f * AIR_DENSITY * p.cda * speed * speed;
     return (Min(p.brake_force, mu * load * 0.95f) + drag) / p.mass;
+}
+
+f32 car_bank_lateral_bonus(Handling h, f32 help) {
+    return h == Handling::Standard && isfinite(help) ? sd_bank_bonus_angle(help) : 0.0f;
 }
 
 f32 car_top_speed(CarClass c, Handling h) {

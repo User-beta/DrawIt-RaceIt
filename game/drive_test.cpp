@@ -132,6 +132,17 @@ void drive_autopilot_setup(Autopilot* ap, const DriveSession& s) {
         line.push(Vec2(wp.x, wp.z));
     }
     autopilot_init(ap, line.data, line.count, w.closed, w.width, s.car);
+    // Banked corners: the bank leaning into the turn at each point (+ bank = right side high, which
+    // helps a left turn).
+    if (ap->pts.count == w.pts.count && w.bank.count == w.pts.count) {
+        u32 n = w.pts.count;
+        ap->bank_help.resize(n);
+        for (u32 i = 0; i < n; i++) {
+            u32 a = i > 0 ? i - 1 : (w.closed ? n - 1 : 0), b = i + 1 < n ? i + 1 : (w.closed ? 0 : n - 1);
+            f32 turn = w.dir[a].x * w.dir[b].y - w.dir[a].y * w.dir[b].x;  // > 0 turning left
+            ap->bank_help[i] = turn > 0.0f ? w.bank[i] : turn < 0.0f ? -w.bank[i] : 0.0f;
+        }
+    }
     ap->handling = s.handling;
     ap->assists = s.assists;
     // Its speed plan assumes asphalt grip; rally stages are dirt, so it drives them with more margin.

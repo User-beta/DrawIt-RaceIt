@@ -295,6 +295,9 @@ f32 car_steer_for_angle(const CarState& s, CarClass c, Handling h, const Assists
 // forward speed (m/s), without driver margin (FormulaBeta: with downforce and load sensitivity).
 f32 car_max_lateral_accel(CarClass c, Handling h, f32 speed);
 f32 car_max_brake_decel(CarClass c, Handling h, f32 speed);
+// Extra steady cornering (m/s^2) a bank gives: help = the bank angle (rad) leaning into the turn,
+// negative when off-camber. Standard handling only (its banking bonus); 0 for the other models.
+f32 car_bank_lateral_bonus(Handling h, f32 help);
 // Top speed on flat asphalt, m/s (FormulaBeta: rough).
 f32 car_top_speed(CarClass c, Handling h);
 

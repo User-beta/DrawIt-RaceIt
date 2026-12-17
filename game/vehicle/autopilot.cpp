@@ -112,6 +112,7 @@ void autopilot_init(Autopilot* ap, const Vec2* centerline, u32 count, bool close
         }
         ap->curv[i] = cnt ? sum / (f32)cnt : 0.0f;
     }
+    ap->bank_help.clear();  // a new line: the caller sets it again (then re-plans)
     ap->started = false;
     ap->nearest = 0;
     ap->s = ap->travelled = ap->offset = ap->target_speed = 0;
@@ -127,8 +128,11 @@ void autopilot_plan(Autopilot* ap) {
         f32 k = ap->curv[i];
         f32 v = vtop;
         if (k > 1e-6f) {
-            // v = sqrt(a(v) / k) with a(v) growing with downforce: iterate down from the top speed.
-            for (u32 it = 0; it < 12; it++) v = Min(vtop, sqrtf(car_max_lateral_accel(ap->car, ap->handling, v) * pace / k));
+            // v = sqrt(a(v) / k) with a(v) growing with downforce: iterate down from the top speed. A
+            // banked corner adds the handling's banking bonus.
+            f32 bank = ap->bank_help.count == n ? car_bank_lateral_bonus(ap->handling, ap->bank_help[i]) : 0.0f;
+            for (u32 it = 0; it < 12; it++)
+                v = Min(vtop, sqrtf(Max(car_max_lateral_accel(ap->car, ap->handling, v) + bank, 1.0f) * pace / k));
         }
         ap->plan[i] = v;
     }
