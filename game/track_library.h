@@ -4,6 +4,7 @@
 #include "../engine/base/str.h"
 #include "../engine/math/math.h"
 #include "track/circuit_detail.h"
+#include "track/track_doc.h"
 
 struct TrackInfo {
     StrBuf id, name, country, group;
@@ -36,6 +37,10 @@ Str track_attribution();
 // Reads data/tracks/world/detail/<id>.json (terrain, land use, scenery). False if it is missing or
 // broken (the circuit then gets generated land).
 bool track_detail_load(const TrackInfo& t, CircuitDetail* out);
+
+// Adds the circuit's banked corners from data/tracks/world/banking.json (track_banking.h) to a document
+// built from it (doc->length_m = the layout's length). Returns how many.
+u32 track_banking_apply(const TrackInfo& t, TrackDoc* doc);
 
 // Position and unit direction at distance s along a closed track (wraps around).
 void track_sample(const TrackInfo& t, f32 s, Vec2* pos, Vec2* dir);

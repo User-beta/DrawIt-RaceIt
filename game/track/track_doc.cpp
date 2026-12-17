@@ -531,6 +531,32 @@ bool json_uint(const json::Value* obj, Str key, f64 max, u32* out) {
 // Share code helpers (values are quantized the same way when writing and reading)
 
 u32 quant_round(f64 v) { return (u32)floor(v + 0.5); }
+i32 quant_signed(f64 v) { return (i32)floor(v + 0.5); }
+
+// ---------------------------------------------------------------------------------------------
+// Banked corners
+
+}  // namespace
+
+// See track_doc.h: finite, non-zero, in range, sorted by at (insertion sort: stable, few items).
+void track_banks_sanitize(Array<TrackBank>* banks) {
+    u32 kept = 0;
+    for (u32 i = 0; i < banks->count && kept < TRACK_MAX_BANKS; i++) {
+        TrackBank b = (*banks)[i];
+        if (!isfinite(b.at) || !isfinite(b.deg) || !isfinite(b.half)) continue;
+        b.at = b.at - floorf(b.at);
+        if (!(b.at >= 0.0f && b.at < 1.0f)) b.at = 0.0f;
+        b.deg = Clamp(b.deg, -TRACK_BANK_MAX_DEG, TRACK_BANK_MAX_DEG);
+        b.half = Clamp(b.half, 0.0f, 2000.0f);
+        if (b.deg == 0.0f) continue;
+        (*banks)[kept++] = b;
+    }
+    banks->resize(kept);
+    for (u32 i = 1; i < kept; i++)
+        for (u32 j = i; j > 0 && (*banks)[j].at < (*banks)[j - 1].at; j--) Swap((*banks)[j], (*banks)[j - 1]);
+}
+
+namespace {
 
 i32 quant_coord(f32 v) {
     f64 q = floor((f64)v * 10.0 + 0.5);
@@ -593,13 +619,18 @@ void track_doc_copy(const TrackDoc& src, TrackDoc* dst) {
     dst->generator = src.generator;
     dst->seed = src.seed;
     dst->terrain = src.terrain;
+    dst->banks.copy_from(src.banks);
 }
 
 bool track_doc_equal(const TrackDoc& a, const TrackDoc& b) {
     if (!str_eq(a.name.str(), b.name.str()) || a.kind != b.kind) return false;
     if (a.length_m != b.length_m || a.width_m != b.width_m || a.smoothing != b.smoothing) return false;
     if (a.generator != b.generator || a.seed != b.seed || a.ctrl.count != b.ctrl.count) return false;
-    if (a.terrain != b.terrain) return false;
+    if (a.terrain != b.terrain || a.banks.count != b.banks.count) return false;
+    for (u32 i = 0; i < a.banks.count; i++) {
+        const TrackBank &x = a.banks[i], &y = b.banks[i];
+        if (x.at != y.at || x.deg != y.deg || x.half != y.half) return false;
+    }
     for (u32 i = 0; i < a.ctrl.count; i++) {
         if (!(a.ctrl[i] == b.ctrl[i])) return false;
     }
@@ -616,6 +647,7 @@ void track_doc_sanitize(TrackDoc* doc) {
     doc->width_m = Clamp(doc->width_m, lim.min_width, lim.max_width);
     doc->smoothing = Clamp(doc->smoothing, 0.0f, 1.0f);
     if (doc->terrain > 1) doc->terrain = 0;
+    track_banks_sanitize(&doc->banks);
 
     // Cut the name on a character boundary (never inside a multi-byte sequence).
     if (doc->name.len() > TRACK_NAME_MAX) {
@@ -833,6 +865,9 @@ void track_reverse(TrackDoc* doc) {
     u32 from = track_closed(*doc) ? 1 : 0;
     if (n < from + 2) return;
     for (u32 i = from, j = n - 1; i < j; i++, j--) Swap(doc->ctrl[i], doc->ctrl[j]);
+    // The same corners, now met at the other end of the lap.
+    for (TrackBank& b : doc->banks) b.at = b.at > 0.0f ? 1.0f - b.at : 0.0f;
+    track_banks_sanitize(&doc->banks);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -852,6 +887,25 @@ void track_to_json(const TrackDoc& doc, StrBuf* out) {
     w.field("generator", (i32)doc.generator);
     w.field("seed", (f64)doc.seed);
     w.field("terrain", doc.terrain == 1 ? "flat" : "hills");
+    if (doc.banks.count) {
+        // Banked corners (optional): [at, deg] or [at, deg, half], one per line.
+        w.key("banks");
+        w.begin_array();
+        for (u32 i = 0; i < doc.banks.count; i++) {
+            const TrackBank& b = doc.banks[i];
+            out->append(i ? ",\n    [" : "\n    [");
+            json::format_number((f64)b.at, out);
+            out->append(", ");
+            json::format_number((f64)b.deg, out);
+            if (b.half > 0.0f) {
+                out->append(", ");
+                json::format_number((f64)b.half, out);
+            }
+            out->append_char(']');
+        }
+        w.first_in_scope[w.depth] = false;
+        w.end_array();
+    }
     // Points go one [x, y] pair per line instead of one number per line.
     w.key("points");
     w.begin_array();
@@ -898,6 +952,23 @@ bool track_from_json(Str text, TrackDoc* doc) {
     const json::Value* terrain = json::find(root, "terrain");
     if (terrain && terrain->type != json::Type::String) return false;
     doc->terrain = terrain && str_eq(terrain->string, "flat") ? 1 : 0;
+    // Optional: banked corners.
+    doc->banks.clear();
+    const json::Value* banks = json::find(root, "banks");
+    if (banks) {
+        if (!banks->is_array() || banks->count > 10000) return false;
+        for (const json::Value* b = banks->first; b; b = b->next) {
+            if (!b->is_array() || b->count < 2 || b->count > 3) return false;
+            TrackBank tb;
+            f32* fields[3] = {&tb.at, &tb.deg, &tb.half};
+            u32 k = 0;
+            for (const json::Value* x = b->first; x; x = x->next, k++) {
+                if (x->type != json::Type::Number) return false;
+                *fields[k] = (f32)x->number;
+            }
+            doc->banks.push(tb);
+        }
+    }
 
     const json::Value* points = json::find(root, "points");
     if (!points || !points->is_array() || points->count > 100000) return false;
@@ -944,7 +1015,20 @@ void track_to_share_code(const TrackDoc& doc, StrBuf* out) {
         py = qy;
     }
     // Optional trailing byte (only when not the default), so codes of hilly tracks stay as before.
-    if (d.terrain != 0) w.u8_(d.terrain);
+    // Banked corners follow it (then it is always written); a bank that rounds to 0 is left out.
+    u32 nb = 0;
+    for (const TrackBank& b : d.banks) nb += quant_signed((f64)b.deg * 2.0) != 0 ? 1 : 0;
+    if (d.terrain != 0 || nb) w.u8_(d.terrain);
+    if (nb) {
+        w.varint(nb);
+        for (const TrackBank& b : d.banks) {
+            i32 deg2 = quant_signed((f64)b.deg * 2.0);
+            if (!deg2) continue;
+            w.varint(Min(quant_round((f64)b.at * 10000.0), 9999u));
+            w.svarint(deg2);
+            w.varint(quant_round((f64)b.half));
+        }
+    }
     share_encode(SHARE_PREFIX, raw.data, raw.count, out);
 }
 
@@ -983,9 +1067,32 @@ bool track_from_share_code(Str code, TrackDoc* doc) {
         pts.push(Vec2((f32)((f64)qx / 10.0), (f32)((f64)qy / 10.0)));
     }
     u8 terrain = 0;
+    Array<TrackBank> banks;
     if (!r.at_end()) {
         terrain = r.u8_();
-        if (!r.ok || terrain != 1 || !r.at_end()) return false;
+        if (!r.ok || terrain > 1) return false;
+        if (r.at_end()) {
+            if (terrain != 1) return false;  // a lone default byte never comes from the encoder
+        } else {
+            u32 nb = r.varint();
+            if (!r.ok || nb == 0 || nb > TRACK_MAX_BANKS) return false;
+            for (u32 i = 0; i < nb; i++) {
+                u32 at = r.varint();
+                i32 deg2 = r.svarint();
+                u32 half = r.varint();
+                if (!r.ok || at > 9999 || deg2 == 0 || deg2 < -(i32)(TRACK_BANK_MAX_DEG * 2) ||
+                    deg2 > (i32)(TRACK_BANK_MAX_DEG * 2) || half > 2000) {
+                    return false;
+                }
+                TrackBank b;
+                b.at = (f32)((f64)at / 10000.0);
+                b.deg = (f32)deg2 * 0.5f;
+                b.half = (f32)half;
+                if (i && b.at < banks[i - 1].at) return false;  // the encoder writes them sorted
+                banks.push(b);
+            }
+            if (!r.at_end()) return false;
+        }
     }
 
     doc->name = static_cast<StrBuf&&>(name);
@@ -996,6 +1103,7 @@ bool track_from_share_code(Str code, TrackDoc* doc) {
     doc->generator = generator;
     doc->seed = seed;
     doc->terrain = terrain;
+    doc->banks = static_cast<Array<TrackBank>&&>(banks);
     doc->ctrl = static_cast<Array<Vec2>&&>(pts);
     return true;
 }

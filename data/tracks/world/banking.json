@@ -1,0 +1,80 @@
+{
+ "format": "drawit-banking",
+ "version": 1,
+ "note": "Banked and cambered corners of the built-in circuits. from_m / to_m: metres along the circuit's layout line (data/tracks/world/<id>.json points) from its start line in the racing direction, the part at full bank (the game adds smooth ramps in and out). deg: bank in degrees, positive = the outside of the corner is high, negative = off-camber. dir is information only (the game takes the direction from the layout). estimate: no published angle, the value is ours from descriptions and pictures. Every other corner gets the automatic camber (up to 2.5 deg). Sources and the reasoning per corner: docs/research/CIRCUIT-BANKING.md.",
+ "circuits": [
+  {
+   "id": "zandvoort",
+   "layout_length_m": 4252.7,
+   "corners": [
+    {"name": "Tarzanbocht (T1)", "dir": "right", "from_m": 175, "to_m": 290, "deg": 4, "estimate": true, "sources": [4]},
+    {"name": "Hugenholtzbocht (T3)", "dir": "left", "from_m": 630, "to_m": 770, "deg": 18, "sources": [1, 2, 3, 5, 20]},
+    {"name": "Arie Luyendykbocht (T14)", "dir": "right", "from_m": 3490, "to_m": 3725, "deg": 18, "sources": [1, 2, 3, 6]}
+   ]
+  },
+  {
+   "id": "nordschleife",
+   "layout_length_m": 20746.7,
+   "corners": [
+    {"name": "Caracciola-Karussell", "dir": "left", "from_m": 11950, "to_m": 12110, "deg": 20, "sources": [3, 7, 8]}
+   ]
+  },
+  {
+   "id": "madrid",
+   "layout_length_m": 5440.4,
+   "corners": [
+    {"name": "La Monumental (T12)", "dir": "right", "from_m": 2450, "to_m": 2880, "deg": 13.5, "sources": [3, 9, 10]}
+   ]
+  },
+  {
+   "id": "jeddah",
+   "layout_length_m": 6188.4,
+   "corners": [
+    {"name": "Turn 13", "dir": "left", "from_m": 2275, "to_m": 2475, "deg": 12, "sources": [11, 12, 13]}
+   ]
+  },
+  {
+   "id": "lemans",
+   "layout_length_m": 13612.4,
+   "corners": [
+    {"name": "Indianapolis", "dir": "left", "from_m": 9670, "to_m": 9752, "deg": 6, "estimate": true, "sources": [14, 15]}
+   ]
+  },
+  {
+   "id": "saopaulo",
+   "layout_length_m": 4307.7,
+   "corners": [
+    {"name": "Subida dos Boxes (final turn)", "dir": "left", "from_m": 3560, "to_m": 3750, "deg": 4, "estimate": true, "sources": [16, 17]}
+   ]
+  },
+  {
+   "id": "brandshatch",
+   "layout_length_m": 3894.7,
+   "corners": [
+    {"name": "Paddock Hill Bend (T1)", "dir": "right", "from_m": 270, "to_m": 360, "deg": -2, "estimate": true, "sources": [18, 19]}
+   ]
+  }
+ ],
+ "sources": [
+  "1 https://www.formula1.com/en/latest/article/first-look-images-of-zandvoorts-new-banked-corners-revealed.5BXXjRKQadkAX35ZOIWR2F",
+  "2 https://circuitzandvoort.nl/en/corners",
+  "3 https://www.formulaonehistory.com/f1s-6-steepest-banked-corners-from-indianapolis-to-avus/",
+  "4 https://www.ferrari.com/formula1/dutch-gp",
+  "5 https://www.motorsport.com/f1/news/turn-3-fibonacci-angles-zandvoort-standout/6659050/",
+  "6 https://au.motorsport.com/f1/news/zandvoort-final-corner-banking-indianapolis/4597581/",
+  "7 https://newsroom.porsche.com/en/2020/motorsports/porsche-nuerburgring-nordschleife-caracciola-karussell-22455.html",
+  "8 https://oversteer48.com/nurburgring-carousel/",
+  "9 https://www.formula1.com/en/latest/article/why-madrids-la-monumental-corner-lives-up-to-its-name.2tbqkIagDDXxFRR48YH4Ih",
+  "10 https://the-race.com/formula-1/madrid-f1-track-spanish-gp-standout-corner-la-monumental-our-verdict/",
+  "11 https://www.formula1.com/en/latest/article/new-pictures-reveal-jeddahs-sweeping-turn-13-as-construction-continues-ahead.5na8wGmMNk4DDYjMJ5QXV6",
+  "12 https://www.mclaren.com/racing/formula-1/2021/saudi-arabian-grand-prix/jeddah-track-guide/",
+  "13 https://global.honda/en/F1/circuit/jeddah-corniche-circuit/",
+  "14 https://www.24h-lemans.com/en/news/24-hours-of-le-mans-the-legendary-spots-on-the-circuit-de-la-sarthe-indianapolis-19739",
+  "15 https://www.lemans.org/en/news/todays-photo-story-the-arnage-esses-become-the-indianapolis-corner-at-le-mans-44719",
+  "16 https://www.formula1.com/en/information/brazil-autodromo-jose-carlos-pace-sao-paulo.5z2RfrmiTTfEP6Wnxv1yIW",
+  "17 https://www.p1travel.com/en/blog/trackguide-read-all-about-the-interlagos-circuit",
+  "18 https://www.carthrottle.com/news/what-makes-paddock-hill-bend-one-worlds-scariest-corners",
+  "19 https://www.fastcar.co.uk/motorsportnews/brands-hatch-track-guide/",
+  "20 https://topgear.nl/autonieuws/graden-zijn-de-arie-luyendijkbocht-en-hugenholtz"
+ ]
+}

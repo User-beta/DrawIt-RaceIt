@@ -3,6 +3,7 @@
 
 #include "../engine/io/json.h"
 #include "../game/track/circuit_detail.h"
+#include "../game/track/track_banking.h"
 #include "../game/track/track_doc.h"
 
 #include <stdio.h>
@@ -19,7 +20,8 @@ inline bool test_read_file(const char* path, StrBuf* out) {
 }
 
 // A built-in circuit as the game drives it (game/screens/drive_screen.cpp drive_circuit_doc): the
-// layout's points thinned to the control-point limit, no smoothing, at the layout's length.
+// layout's points thinned to the control-point limit, no smoothing, at the layout's length, with its
+// banked corners (data/tracks/world/banking.json).
 inline bool test_load_circuit(const char* id, TrackDoc* doc, Array<f32>* cum, CircuitDetail* detail) {
     StrBuf text;
     StrBuf path = str_format("%s/data/tracks/world/%s.json", DRAWIT_SOURCE_DIR, id);
@@ -49,6 +51,8 @@ inline bool test_load_circuit(const char* id, TrackDoc* doc, Array<f32>* cum, Ci
         if (doc->ctrl.count >= TRACK_MAX_CTRL) break;
     }
     while (doc->ctrl.count > 3 && distance(doc->ctrl[doc->ctrl.count - 1], doc->ctrl[0]) < spacing * 0.5f) doc->ctrl.count--;
+    path = str_format("%s/data/tracks/world/banking.json", DRAWIT_SOURCE_DIR);
+    if (test_read_file(path.c_str(), &text)) track_banking_from_json(text.str(), Str(id), len, doc);
     path = str_format("%s/data/tracks/world/detail/%s.json", DRAWIT_SOURCE_DIR, id);
     if (!test_read_file(path.c_str(), &text)) return false;
     StrBuf err;

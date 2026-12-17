@@ -1057,6 +1057,7 @@ bool drive_circuit_doc(const TrackInfo& t, TrackDoc* out, u32* hash) {
     }
     // Drop a last point that nearly repeats the first (closed loops store no repeated point).
     while (doc.ctrl.count > 3 && distance(doc.ctrl[doc.ctrl.count - 1], doc.ctrl[0]) < spacing * 0.5f) doc.ctrl.count--;
+    track_banking_apply(t, &doc);  // its banked corners (data/tracks/world/banking.json)
     StrBuf code = str_format("circuit:%s", StrBuf(t.id.str()).c_str());
     u32 h = 2166136261u;  // FNV-1a of the circuit id: its ghost survives layout data updates
     for (usize i = 0; i < code.len(); i++) h = (h ^ (u8)code.c_str()[i]) * 16777619u;

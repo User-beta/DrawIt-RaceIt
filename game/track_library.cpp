@@ -3,6 +3,7 @@
 #include "../engine/base/log.h"
 #include "../engine/io/json.h"
 #include "../engine/platform.h"
+#include "track/track_banking.h"
 
 namespace {
 
@@ -162,6 +163,18 @@ bool track_detail_load(const TrackInfo& t, CircuitDetail* out) {
     if (out->track_h.count && out->track_h.count != t.points.count)
         LOG_WARN("Detail file of %s: %u heights for %u points", t.id.c_str(), out->track_h.count, t.points.count);
     return true;
+}
+
+u32 track_banking_apply(const TrackInfo& t, TrackDoc* doc) {
+    // The table is small: read once, keep the text.
+    static bool read = false;
+    static StrBuf text;
+    if (!read) {
+        read = true;
+        StrBuf path = str_format("%s/tracks/world/banking.json", StrBuf(plat::game_data_dir()).c_str());
+        if (!plat::file_read_text(path.str(), &text)) LOG_WARN("No circuit banking table (%s)", path.c_str());
+    }
+    return text.len() ? track_banking_from_json(text.str(), t.id.str(), doc->length_m, doc) : 0;
 }
 
 void track_sample(const TrackInfo& t, f32 s, Vec2* pos, Vec2* dir) {

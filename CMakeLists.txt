@@ -60,6 +60,7 @@ target_link_libraries(drawit_track PUBLIC drawit_core)
 # deterministic, unit tested; the headless drive test runs it without a window)
 add_library(drawit_sim STATIC
     game/track/track_world.cpp
+    game/track/track_banking.cpp
     game/track/track_mesh.cpp
     game/track/track_structures.cpp
     game/track/circuit_detail.cpp
@@ -149,6 +150,7 @@ add_executable(drawit_tests
     tests/test_terrain.cpp
     tests/test_crossings.cpp
     tests/test_scenery.cpp
+    tests/test_banking.cpp
 )
 target_link_libraries(drawit_tests PRIVATE drawit_core drawit_sim drawit_track)
 # Tests that read the shipped game data (circuit detail files) find it here.

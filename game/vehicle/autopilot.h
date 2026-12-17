@@ -16,6 +16,7 @@ struct Autopilot {
     Array<f32> cum;           // distance at each point; closed lines also have cum[count] = length
     Array<f32> curv;          // |curvature| per point, 1/m, smoothed
     Array<f32> plan;          // planned speed per point, m/s
+    Array<f32> bank_help;     // optional, per point: bank angle (rad) leaning into the turn (banked corners)
     f32 length = 0;
     f32 width = 0;
     bool closed = true;

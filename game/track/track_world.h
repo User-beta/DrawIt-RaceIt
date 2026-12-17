@@ -38,9 +38,11 @@
 // deck (track_structures.h); real roads, railways, paths and pit lanes that cross the circuit get
 // overpasses and underpasses there too. Near a crossing the two legs ignore
 // each other for the free space, so the upper road keeps its kerbs and barriers (railings) and the lower
-// one its barriers through the underpass. Banking is 0. The road is flat across; kerbs sit on it, and
-// the run-off strip slopes linearly from the kerb to its outer edge height (edge_h: the road height,
-// or half-way to the other road where two strips meet). Terrain (terrain.h) carries on from there.
+// one its barriers through the underpass. Banking (track_banking.h): the road is a plane across, tilted
+// about the centre line by the point's bank angle (corners: an automatic mild camber, or the document's
+// / the real circuit's banked corners); kerbs lie on that plane, and the run-off strip slopes linearly
+// from the kerb's outer edge to its outer edge height (edge_h: the banked kerb edge's height, or half-way
+// to the other road where two strips meet). Terrain (terrain.h) carries on from there.
 #pragma once
 
 #include "../../engine/base/array.h"
@@ -155,7 +157,8 @@ struct TrackWorld {
     Array<f32> cum;
     Array<Vec2> dir;       // unit travel direction per point (track space)
     Array<f32> lift;       // mesh-only lift of the road near crossings (the later road is on top)
-    Array<f32> height;     // road height (world Y) per point
+    Array<f32> height;     // road height (world Y) per point, on the centre line
+    Array<f32> bank;       // bank angle per point, radians, + = right of travel higher (track_banking.h)
     Array<u16> level_zone; // per point: 1 + index into levels where a crossing's ramps are, else 0
     Array<u8> level_leg;   // per point in a zone: 1 = the upper road, 2 = the lower road
     Array<TrackLevelCrossing> levels;
@@ -178,8 +181,17 @@ struct TrackWorld {
 // circuit's detail (elevation, land use); null for drawn tracks (doc.terrain picks hills or flat).
 bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld* out, const TrackLand* land = nullptr);
 
-// Height of one side's ground at distance d from the centre-line point i: the road (and the kerb's foot)
-// up to the kerb's outer edge, then the run-off sloping to edge_h at outer, edge_h beyond.
+// Height of the banked road plane above (or below) the centre line at distance d on one side of point
+// i; the plane runs on under the kerb, so d is clamped to the kerb's outer edge.
+inline f32 track_bank_rise(const TrackWorld& w, u32 i, int side, f32 d) {
+    if (i >= w.bank.count || w.bank[i] == 0.0f) return 0.0f;
+    f32 e = Min(d, w.half_width + TRACK_KERB_W);
+    return (side ? e : -e) * tanf(w.bank[i]);
+}
+// Bank angle (radians, + = right higher) at lap distance s, linear between points.
+f32 track_bank_at(const TrackWorld& w, f32 s);
+// Height of one side's ground at distance d from the centre-line point i: the banked road (and the
+// kerb's foot) up to the kerb's outer edge, then the run-off sloping to edge_h at outer, edge_h beyond.
 f32 track_side_height(const TrackWorld& w, u32 i, int side, f32 d);
 // Road height at lap distance s (loops wrap; rally clamps to the extended road).
 f32 track_height_at(const TrackWorld& w, f32 s);

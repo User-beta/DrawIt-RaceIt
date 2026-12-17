@@ -2,6 +2,7 @@
 // See track_world.h for the coordinate conventions and the layout rules.
 #include "track_world.h"
 
+#include "track_banking.h"
 #include "track_structures.h"
 
 #include <float.h>
@@ -593,6 +594,7 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
     w.structures.clear();
     w.struct_pts.clear();
     w.height.clear();
+    w.bank.clear();
     w.level_zone.clear();
     w.level_leg.clear();
     w.levels.clear();
@@ -668,6 +670,7 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
                                                                     : TerrainMode::Hills;
         terrain_setup_base(&w.terrain, mode, doc.seed, bmin, bmax, land);
         compute_heights(&w, doc, shape, land);
+        track_bank_build(&w, doc, shape);
     }
 
     // 3. Wanted run-off, kerbs and gravel from the corner list.
@@ -764,16 +767,24 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
             w.reach = Max(w.reach, Max(t.outer, t.wall > 0.0f ? t.wall + TRACK_WALL_T : 0.0f));
         }
 
-    // 6b. Run-off edge heights: the road's own height, or half-way to the other road where two strips
-    // meet (hairpins on a slope), smoothed along the line so the strip edge has no steps.
+    // 6b. Run-off edge heights: the height of the road's (banked) kerb edge, or half-way to the other
+    // road's where two strips meet (hairpins on a slope), smoothed along the line so the strip edge has no
+    // steps.
+    f32 kerb_edge = hw + TRACK_KERB_W;
     for (int sd = 0; sd < 2; sd++) {
         Array<f32> dh;
         dh.resize(n);
         for (u32 i = 0; i < n; i++) {
             const TrackSide& t = w.side[sd][i];
             u32 j = limit_by[sd][i];
-            dh[i] = 0.0f;
-            if (j < n && t.outer >= t.limit - 0.3f) dh[i] = (w.height[j] - w.height[i]) * 0.5f;
+            f32 own = track_bank_rise(w, i, sd, kerb_edge);
+            dh[i] = own;
+            if (j < n && t.outer >= t.limit - 0.3f) {
+                // The other road's kerb edge on the side facing this point.
+                int sj = dot(w.pts[i] - w.pts[j], right_of(w.dir[j])) >= 0.0f ? 1 : 0;
+                f32 other = w.height[j] + track_bank_rise(w, j, sj, kerb_edge);
+                dh[i] = own + (other - (w.height[i] + own)) * 0.5f;
+            }
         }
         running_mean(w, &dh, 6.0f);
         for (u32 i = 0; i < n; i++) w.side[sd][i].edge_h = w.height[i] + dh[i];
@@ -861,9 +872,14 @@ f32 track_side_height(const TrackWorld& w, u32 i, int side, f32 d) {
     f32 h = w.height[i];
     const TrackSide& t = w.side[side ? 1 : 0][i];
     f32 a = w.half_width + TRACK_KERB_W;
-    if (d <= a) return h;
+    if (d <= a) return h + track_bank_rise(w, i, side, d);
     if (t.outer <= a + 0.05f) return t.edge_h;
-    return lerpf(h, t.edge_h, saturate((d - a) / (t.outer - a)));
+    return lerpf(h + track_bank_rise(w, i, side, a), t.edge_h, saturate((d - a) / (t.outer - a)));
+}
+
+f32 track_bank_at(const TrackWorld& w, f32 s) {
+    if (w.bank.count != w.pts.count || !w.pts.count) return 0.0f;
+    return height_at_x(w, w.bank, s + w.s0);
 }
 
 f32 track_height_at(const TrackWorld& w, f32 s) {
@@ -955,42 +971,51 @@ bool road_ground(const TrackWorld& w, const SegHit& h, Vec2 q, GroundHit* out) {
     f32 slope = (w.height[b] - w.height[a]) / len;
     Vec3 fwd = track_dir_to_world((w.pts[b] - w.pts[a]) / len);
     Vec3 up(0, 1, 0);
-    out->height = hc;
-    out->normal = normalize(up - fwd * slope);
+    f32 lat = hit_lateral(w, h, q);
+    int sd = lat >= 0.0f ? 1 : 0;
+    // The banked road plane: height lat * tan(bank) above the centre line (right positive), the plane
+    // running on under the kerbs; its normal leans towards the low side.
+    f32 ka = w.half_width + TRACK_KERB_W;
+    f32 latc = Clamp(lat, -ka, ka);
+    f32 bta = w.bank.count ? tanf(w.bank[a]) : 0.0f, btb = w.bank.count ? tanf(w.bank[b]) : 0.0f;
+    f32 btn = lerpf(bta, btb, h.t);
+    Vec3 rgt = track_dir_to_world(right_of((w.pts[b] - w.pts[a]) / len));
+    f32 along = slope + latc * (btb - bta) / len;  // the twist adds to the grade off the centre line
+    Vec3 plane_n = normalize(up - fwd * along - rgt * btn);
+    out->height = hc + latc * btn;
+    out->normal = plane_n;
     if (d <= w.half_width) {
         out->surface = w.kind == TrackKind::Rally ? Surface::Dirt : Surface::Asphalt;
         return true;
     }
-    f32 lat = hit_lateral(w, h, q);
-    int sd = lat >= 0.0f ? 1 : 0;
     const TrackSide& ta = w.side[sd][a];
     const TrackSide& tb = w.side[sd][b];
-    const TrackSide& tn = h.t < 0.5f ? ta : tb;
+    const TrackSide& tside = h.t < 0.5f ? ta : tb;
     f32 outer = lerpf(ta.outer, tb.outer, h.t);
     f32 e = d - w.half_width;
     if (d > outer + 0.5f) return false;
     Vec2 c = lerp(w.pts[a], w.pts[b], h.t);
     Vec3 away = track_dir_to_world(normalize(q - c));
     out->surface = Surface::Grass;
-    if (tn.kerb && e <= TRACK_KERB_W) {
+    if (tside.kerb && e <= TRACK_KERB_W) {
         out->surface = Surface::Kerb;
-        out->height = hc + kerb_height(e);
+        out->height = hc + latc * btn + kerb_height(e);
         if (e < TRACK_KERB_RAMP) {
-            // The ramp rises away from the road.
+            // The ramp rises away from the road (on the banked plane).
             f32 ks = TRACK_KERB_H / TRACK_KERB_RAMP;
-            out->normal = normalize(up - fwd * slope - away * ks);
+            out->normal = normalize(up - fwd * along - rgt * btn - away * ks);
         }
         return true;
     }
     f32 dd = Min(d, outer);
     f32 ha = track_side_height(w, a, sd, dd), hb = track_side_height(w, b, sd, dd);
     out->height = lerpf(ha, hb, h.t);
-    f32 ka = w.half_width + TRACK_KERB_W;
     if (d > ka && outer > ka + 0.05f && d < outer) {
-        f32 cross_slope = (lerpf(ta.edge_h, tb.edge_h, h.t) - hc) / (outer - ka);
+        f32 kerb_edge_h = hc + (sd ? ka : -ka) * btn;
+        f32 cross_slope = (lerpf(ta.edge_h, tb.edge_h, h.t) - kerb_edge_h) / (outer - ka);
         out->normal = normalize(up - fwd * slope - away * cross_slope);
     }
-    if (tn.gravel && d >= w.gravel_from) out->surface = Surface::Gravel;
+    if (tside.gravel && d >= w.gravel_from) out->surface = Surface::Gravel;
     return true;
 }
 
