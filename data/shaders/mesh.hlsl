@@ -225,7 +225,10 @@ float4 ps_main(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
         // darker and bluer than broad leaves.
         float m = vnoise(i.world.xz * 0.085) * 0.55 + vnoise(i.world.xz * 0.29 + 5.0) * 0.45;
         float3 broad = float3(0.075, 0.140, 0.030), needle = float3(0.030, 0.062, 0.026);
-        float3 crown = lerp(broad, needle, i.uv.y) * (0.55 + 0.9 * m);
+        // Stands of a few hundred metres: lighter beech among the spruce, darker and brighter patches.
+        float st = vnoise(i.world.xz * 0.0065 + 3.0);
+        float needles = saturate(i.uv.y + (st - 0.5) * 0.9);
+        float3 crown = lerp(broad, needle, needles) * (0.55 + 0.9 * m) * (0.8 + 0.4 * vnoise(i.world.xz * 0.021 + 11.0));
         base = lerp(base, crown, saturate(i.uv.x * 1.25));
     }
     float ao = i.color.a;
@@ -288,16 +291,19 @@ float4 ps_main(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
         float t = cascade_texel.w;
         float2 w1 = i.world.xz * 0.35 + float2(t * 0.21, t * 0.13);
         float2 w2 = i.world.xz * 0.9 - float2(t * 0.17, -t * 0.29);
+        // Far away the ripples are smaller than a pixel: they average out to a calmer surface, and the
+        // sun's glitter fades (else streams on the far LODs flash as wide white ribbons).
+        float near_w = 1.0 / (1.0 + dist * 0.004);
         float3 wn = normalize(float3(0.0, 1.0, 0.0) +
-                              float3(vnoise(w1) - 0.5, 0.0, vnoise(w1 + 9.0) - 0.5) * 0.07 +
-                              float3(vnoise(w2 + 3.0) - 0.5, 0.0, vnoise(w2 + 21.0) - 0.5) * 0.04);
+                              (float3(vnoise(w1) - 0.5, 0.0, vnoise(w1 + 9.0) - 0.5) * 0.07 +
+                               float3(vnoise(w2 + 3.0) - 0.5, 0.0, vnoise(w2 + 21.0) - 0.5) * 0.04) * near_w);
         float wv = saturate(dot(wn, v));
         float fres = 0.02 + 0.98 * pow(1.0 - wv, 5.0);
         float3 wr = reflect(-v, wn);
         float3 env = sky_color(normalize(float3(wr.x, max(wr.y, 0.02), wr.z)), false);
         float3 deep = float3(0.010, 0.030, 0.040) * (ambient_sky.rgb * 1.6 + sun_color.rgb * 0.12 * sh);
         float3 wcol = lerp(deep, env, saturate(fres * 0.9 + 0.08));
-        float glint = pow(saturate(dot(normalize(l + v), wn)), 300.0) * 4.0 * sh;
+        float glint = pow(saturate(dot(normalize(l + v), wn)), 300.0) * 4.0 * sh * near_w;
         wcol += sun_color.rgb * glint;
         col = lerp(col, wcol, i.blend.a);
     }

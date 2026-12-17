@@ -685,7 +685,7 @@ BuildingStyle style_of(Str t, f32 area, f32 h, bool pit) {
                                         "transformer_tower", "ruins"};
     if (str_eq(t, "roof")) return BuildingStyle::Canopy;
     if (str_eq(t, "church") || str_eq(t, "chapel") || str_eq(t, "cathedral")) return BuildingStyle::Church;
-    if ((str_eq(t, "castle") || str_eq(t, "tower")) && area < 400.0f) return BuildingStyle::Tower;
+    if ((str_eq(t, "castle") || str_eq(t, "tower")) && area < 400.0f && h >= 8.0f) return BuildingStyle::Tower;
     for (const char* x : sheds)
         if (str_eq(t, x)) return BuildingStyle::Shed;
     for (const char* x : houses)
@@ -774,7 +774,8 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
         case BuildingStyle::Canopy:
             bd.wall = style == BuildingStyle::Canopy ? rgba(200, 200, 198) : scale_rgb(pick(walls, 6, h1), 0.92f);
             bd.roof = tiles ? pick(ROOFS_TILE, 4, h2) : pick(ROOFS_SLATE, 4, h2);
-            break;        case BuildingStyle::Church:
+            break;
+        case BuildingStyle::Church:
             bd.wall = pick(walls, 3, h1);
             bd.roof = tiles ? pick(ROOFS_TILE, 4, h2) : rgba(70, 74, 84);
             break;
@@ -793,11 +794,21 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
     bool rectish = area > 0.8f * (4.0f * hl * hs);
     bool want_pitch = !flat_tag && (pitched_tag || ((style == BuildingStyle::House || style == BuildingStyle::Shed) &&
                                                      b.region != Region::Desert && area < 400.0f));
+    // Eifel villages: guest houses, small blocks, barns and workshops under pitched slate roofs too.
+    bool upland_pitch = !flat_tag && b.region == Region::Upland && h < 22.0f &&
+                        (((style == BuildingStyle::Apartment || style == BuildingStyle::Office || style == BuildingStyle::House ||
+                           style == BuildingStyle::Shed) && area < 2500.0f) ||
+                         (style == BuildingStyle::Industrial && area < 1400.0f));
+    if (upland_pitch) {
+        want_pitch = true;
+        bd.roof = pick(ROOFS_SLATE, 4, h2);
+    }
     if (style == BuildingStyle::Tower) want_pitch = false;
     if (style == BuildingStyle::Church) want_pitch = true;
     if (want_pitch && rectish && hs > 1.5f && hs < 12.0f) {
         // Slate country builds steeper roofs.
         f32 k = b.region == Region::Upland || b.region == Region::North ? 0.85f : 0.62f;
+        if (style == BuildingStyle::Industrial) k = 0.45f;  // barns and halls: lower roofs
         bd.ridge = Clamp(hs * (style == BuildingStyle::Church ? 1.1f : k), 1.0f, style == BuildingStyle::Church ? 9.0f : 5.5f);
         bd.ridge_dir = ax;
         // Churches: a square tower at one end of the nave, on the side away from the hash.
@@ -829,9 +840,10 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
     b.add_to_chunk(c, idx, &SceneryChunk::buildings);
     for (Grid8& g : mask_grids(s)) fill_poly1(g, p, n, SCENERY_BUILT);
     if (style == BuildingStyle::Tower) {
-        // A castle keep stands in an open courtyard inside its curtain wall (no trees there).
+        // A castle keep stands in an open courtyard inside its curtain wall, on a clearing on its hill top.
         Vec2 ring[16];
-        f32 rr = scenery_keep_wall_radius(bd) + 4.0f;
+        f32 rr = scenery_keep_wall_radius(bd) + 70.0f;
+        s.keeps.push(c);
         for (int k = 0; k < 16; k++) ring[k] = c + Vec2(cosf((f32)k * 0.3926991f), sinf((f32)k * 0.3926991f)) * rr;
         for (Grid8& g : mask_grids(s)) fill_poly1(g, ring, 16, SCENERY_BUILT);
     }
@@ -887,7 +899,10 @@ void build_buildings(Builder& b) {
         for (Vec2 q : fp) c += q;
         c = c / (f32)fp.count;
         Vec2 towards = pit ? nearest_pit_point(b, c) : c;
-        add_building(b, fp.data, fp.count, h, st, b.type(sh.sub), hash3(k, sh.first, 0xb1d9u), -1, towards);
+        // Low parts of a castle or a ruin: bare stone walls without a roof.
+        bool ruin = st != BuildingStyle::Tower && (str_eq(t, "castle") || str_eq(t, "ruins"));
+        if (add_building(b, fp.data, fp.count, h, st, ruin ? Str("flat") : b.type(sh.sub), hash3(k, sh.first, 0xb1d9u), -1, towards) && ruin)
+            b.s.buildings[b.s.buildings.count - 1].wall = b.s.buildings[b.s.buildings.count - 1].roof = pick(STONE, 3, k);
     }
 }
 
@@ -1391,7 +1406,13 @@ void scenery_build(const TrackWorld& w, const CircuitDetail* detail, Scenery* ou
     if (!real) s.conifer_share = 0.25f + 0.25f * rnd(s.seed, 1u, 0xc0u);
     // The landscape preset decides the woods without a leaf tag: the Eifel and the Ardennes are mostly
     // spruce and fir with some beech and oak.
-    if (real && w.terrain.landscape == TerrainLandscape::ForestHills) s.conifer_share = 0.7f;
+    if (real && w.terrain.landscape == TerrainLandscape::ForestHills) {
+        s.conifer_share = 0.75f;
+        // Tall, close-standing spruce: the woods read as a wall beside the road.
+        s.wood_height = 1.22f;
+        s.wood_width = 1.08f;
+        s.clumped = true;
+    }
 
     if (real) {
         build_leaf_raster(b);
@@ -1426,6 +1447,8 @@ void scenery_build(const TrackWorld& w, const CircuitDetail* detail, Scenery* ou
     }
 }
 
+constexpr f32 KEEP_LOW_WOODS_M = 260.0f;
+
 void scenery_chunk_trees(const Scenery& s, i32 cx, i32 cy, SceneryDensity d, Array<SceneryTree>* out) {
     out->clear();
     if (!s.world || cx < 0 || cy < 0 || cx >= s.cw || cy >= s.ch) return;
@@ -1457,6 +1480,12 @@ void scenery_chunk_trees(const Scenery& s, i32 cx, i32 cy, SceneryDensity d, Arr
                 case TerrainLand::Farmland: p = 0.003f; break;
                 default: p = 0; break;
             }
+            if (p > 0.0f && !wood && s.clumped) {
+                // Open land of wooded hills: no lone trees scattered over the meadows (that reads as
+                // savanna), but copses and hedgerows.
+                f32 n = terrain_noise(s.seed ^ 0x6c0bu, q * (1.0f / 70.0f));
+                p *= n > 0.74f ? 7.0f : 0.12f;
+            }
             if (p <= 0.0f || rnd(h, 13, 0x7u) >= p) continue;
             u8 m = scenery_mask_at(s, q);
             if (m & 0x0F) continue;
@@ -1465,6 +1494,16 @@ void scenery_chunk_trees(const Scenery& s, i32 cx, i32 cy, SceneryDensity d, Arr
             TreeKind kind = land == TerrainLand::Scrub ? (rnd(h, 14, 0x9u) < 0.8f ? TreeKind::Bush : TreeKind::Broadleaf)
                                                        : pick_kind(s, hash3(h, 15u, 0xbu), wood, (u8)(m >> 4));
             SceneryTree tr = make_tree(kind, Vec3(0, 0, 0), h, wood);
+            if (wood) {
+                tr.height *= s.wood_height;
+                tr.width *= s.wood_width;
+                // Lower woods on a castle hill: the keep stands above them, seen from afar.
+                for (Vec2 kp : s.keeps) {
+                    f32 dk = distance(kp, q);
+                    f32 u = dk / KEEP_LOW_WOODS_M;
+                    if (u < 1.0f) tr.height *= 0.25f + 0.75f * u * sqrtf(u);
+                }
+            }
             if (!tree_spot_free(s, q, tr.width)) continue;
             // Trees on steep rock or in water would look wrong: skip slopes over 45 degrees.
             Vec3 pos = track_to_world(q);

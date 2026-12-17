@@ -493,6 +493,13 @@ void view_camera(render3d::Camera* cam) {
         target.y = (lc.h_over + lc.h_under) * 0.5f;
         track_frame(w, lc.s_under, nullptr, &fwd, &right);
     } else if (g.view_kind == 2 && k < w.structures.count) {
+        static bool listed = false;  // render tests: the list of structures, to pick one by index
+        for (u32 i = 0; i < w.structures.count && !listed; i++)
+            LOG_INFO("Structure %u: s %.0f m, %s %s, at %.0f, %.0f", i, w.structures[i].s,
+                     w.structures[i].kind == TrackStructKind::Overpass ? "overpass" : "underpass",
+                     w.structures[i].what == TrackStructWhat::Road ? "road" : w.structures[i].what == TrackStructWhat::Path ? "path" : w.structures[i].what == TrackStructWhat::Railway ? "railway" : "pit lane",
+                     w.structures[i].pos.x, w.structures[i].pos.y);
+        listed = true;
         // Yaw 0 looks along the structure's own line.
         const TrackStructure& st = w.structures[k];
         target = track_to_world(st.pos);
@@ -1183,6 +1190,10 @@ void screen_drive(Rect area) {
     render3d::Environment env;
     env.ground_plane = false;           // the terrain and its far ring reach the horizon
     env.fog_density = 0.00018f;         // haze: far hills and mountains fade into the sky ...
+    // The wooded uplands (Eifel, Ardennes) on a clear summer day: the dark ridges stay in sight for
+    // longer before the haze takes them.
+    if (g.track.world.terrain.mode == TerrainMode::Real && g.track.world.terrain.landscape == TerrainLandscape::ForestHills)
+        env.fog_density = 0.00011f;
     env.fog_height_falloff = 1.0f / 450.0f;  // ... thicker in the valleys, thinner up high
     // Far woods: the terrain's canopy takes over where the instanced trees end.
     scenery_view_canopy((SceneryDensity)Clamp(settings().scenery, 0, 2), &env.canopy_near, &env.canopy_far);

@@ -432,7 +432,8 @@ def main():
                 fetch_osm(c, track, endpoints)
                 time.sleep(10)  # be gentle with the public servers
             wide = c.get("wide_m")
-            if wide and "--dem-only" not in args and "--osm-only" not in args:
+            # "wide_cache": the wide surroundings come from another circuit's download (nothing to fetch).
+            if wide and not c.get("wide_cache") and "--dem-only" not in args and "--osm-only" not in args:
                 if only or not os.path.exists(base + ".wide.dem.json"):
                     fetch_dem(c, track, wide + 300.0, ".wide")
                 if only or not os.path.exists(base + ".wide.rel.json"):

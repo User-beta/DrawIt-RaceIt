@@ -1,5 +1,13 @@
 # Release notes
 
+## DrawIt-RaceIt 0.1.4
+
+- Much faster: only what you can see is drawn, shadows are cheaper and maps load in under a second. The Nordschleife runs about twice as fast as in 0.1.3.
+- New setting: Keep 60 fps, which briefly lowers the picture's resolution when the game can't keep up.
+- Banked corners: real angles at Zandvoort (Hugenholtzbocht 18, final corner 18 degrees), the Nordschleife's Karussell and other circuits, and a gentle camber on every other corner. Banked corners can be taken faster.
+- Editor: a Banking panel sets each corner's bank from 0 to 30 degrees; it is saved in track files and share codes. Share codes with banked corners need this version or newer.
+- Nordschleife: real Eifel surroundings for 7 km around the track: wooded hills to the horizon, fields, villages and Nurburg castle on its hill.
+
 ## DrawIt-RaceIt 0.1.3
 
 - Real hills: every built-in circuit now sits on its real terrain from elevation data, and the road climbs and drops like the real one (Spa about 100 m, the Nordschleife about 290 m). Drawn tracks get rolling hills (or choose Flat in the editor), and every map has distant mountains on the horizon.

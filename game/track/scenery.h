@@ -159,10 +159,14 @@ struct Scenery {
     Array<SceneryLine> lines;
     Array<SceneryProp> props;
     Array<SceneryTree> trees;         // rows, single trees and the kit's trees (woods: per chunk)
+    Array<Vec2> keeps;                // castle keeps (the woods around them stay low: the keep shows)
 
     // Climate and look.
     f32 conifer_share = 0.25f;        // of the trees in woods without a leaf tag
     f32 palm_share = 0.0f;            // of the trees outside woods
+    f32 wood_height = 1.0f;           // size of the woods' trees (landscape preset)
+    f32 wood_width = 1.0f;
+    bool clumped = false;             // trees on open land stand in copses (landscape preset)
     u32 wood_leaf_seed = 0;
 
     // Statistics (tests, log).

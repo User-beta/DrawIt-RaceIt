@@ -34,5 +34,7 @@ void terrain_patch_build(const TrackWorld& w, const TerrainLayout& L, i32 level,
 // Vertex colour and texture weights the terrain meshes use at q (normal.y = ny), so that other meshes
 // lying on the ground (the lids beside an underpass's trench) match it.
 void terrain_vertex_look(const TrackTerrain& t, Vec2 q, f32 ny, u32* color, u32* blend);
+// Tint of plain grass under the circuit's landscape (the track's verges use it to match the land).
+u32 terrain_grass_color(const TrackTerrain& t);
 // The ring from the root square to far_radius (coarse, growing cells), one Terrain part.
 void terrain_far_build(const TrackWorld& w, const TerrainLayout& L, MeshData* out);
