@@ -6,6 +6,7 @@
 #include "../../engine/platform.h"
 #include "../game.h"
 #include "../track/generators.h"
+#include "../track/track_banking.h"
 #include "../track/track_store.h"
 
 namespace {
@@ -59,6 +60,8 @@ struct Editor {
     i32 selected_dot = -1;
 
     ui::Id slider_drag = 0;     // slider whose drag already pushed history
+    i32 bank_corner = 0;        // the corner the Banking panel shows (index into shape.corners)
+    bool bank_focus = false;    // ... ringed on the canvas once the player picked or banked one
 
     u32 seed_base = 0;
     u32 seed_count = 0;
@@ -110,6 +113,7 @@ void doc_reset(TrackDoc* d, TrackKind kind) {
     d->smoothing = 0.35f;
     d->generator = 0;
     d->seed = 0;
+    d->banks.clear();
 }
 
 void mark_changed(bool geometry) {
@@ -174,6 +178,7 @@ u32 fresh_seed() {
 void generate(TrackGenerator gen, u32 seed) {
     push_history();
     track_generate(gen, seed, &g.doc);
+    g.doc.banks.clear();  // a new layout: its corners are not the old ones
     track_doc_sanitize(&g.doc);
     normalize_if_needed();
     g.last_style = (i32)gen;
@@ -392,6 +397,7 @@ void finish_stroke() {
     g.doc.ctrl.copy_from(ctrl);
     g.doc.generator = 0;
     g.doc.seed = 0;
+    g.doc.banks.clear();
     track_normalize(&g.doc);
     g.stroke.clear();
     after_replace();
@@ -794,6 +800,21 @@ void draw_road(f32* road_px_out) {
         }
     }
 
+    // Banking: the corner the panel shows gets a ring; banked corners a tag with their angle.
+    for (u32 k = 0; k < s.corners.count; k++) {
+        Vec2 p, dir;
+        track_shape_sample(s, s.corners[k].s_apex, &p, &dir);
+        Vec2 sp = to_screen(p);
+        i32 e = track_bank_find(g.doc, s, k);
+        if (g.bank_focus && (i32)k == g.bank_corner) cv->circle_stroke(sp, Max(pt(14), road * 0.9f), Max(1.0f, pt(2.5f)), t.accent);
+        if (e < 0) continue;
+        char tag[16];
+        snprintf(tag, sizeof(tag), "%.0f\xC2\xB0", g.doc.banks[(u32)e].deg);
+        Rect r(sp.x - pt(18), sp.y - pt(10), pt(36), pt(20));
+        cv->round_rect(r, pt(6), color_alpha(rgba8(10, 12, 18), 0.75f));
+        ui::text(r, tag, font::UI_BOLD, ui::SIZE_SMALL, rgba8(240, 242, 246), ui::Align::Center);
+    }
+
     // Start line on top of everything else on the road. A loop gets a "Start" tag and an arrow for
     // the driving direction; a stage gets a finish line too and its A and B markers.
     if (n >= 2) {
@@ -995,6 +1016,7 @@ void panel_edit(Rect* c) {
         g.doc.ctrl.clear();
         g.doc.generator = 0;
         g.doc.seed = 0;
+        g.doc.banks.clear();
         after_replace();
     }
 }
@@ -1029,6 +1051,57 @@ void panel_track(Rect* c) {
         g.doc.terrain = (u8)land;
         mark_changed(true);
     }
+}
+
+// Banking: pick a corner (arrows, or the ring on the canvas follows), set its bank with the slider. 0 is
+// the automatic camber; the canvas tags banked corners with their angle.
+void panel_banking(Rect* c) {
+    const ui::Theme& t = ui::theme();
+    section_title(c, "Banking");
+    const TrackShape& s = g.shape;
+    if (!s.valid || !s.corners.count) {
+        issue_line(c, "No corners yet.", t.faint);
+        return;
+    }
+    i32 nc = (i32)s.corners.count;
+    g.bank_corner = Clamp(g.bank_corner, 0, nc - 1);
+    const Corner& corner = s.corners[(u32)g.bank_corner];
+    Rect row = next_row(c, 44);
+    Rect prev = cut_left(&row, pt(44));
+    Rect next = cut_right(&row, pt(44));
+    if (ui::icon_button(ui::make_id("bank_prev"), prev, ui::Icon::Back, true, "Previous corner"))
+        g.bank_corner = (g.bank_corner + nc - 1) % nc, g.bank_focus = true;
+    if (ui::icon_button(ui::make_id("bank_next"), next, ui::Icon::Chevron, true, "Next corner"))
+        g.bank_corner = (g.bank_corner + 1) % nc, g.bank_focus = true;
+    char label[64];
+    snprintf(label, sizeof(label), "Corner %d of %d  \xC2\xB7  %s, %.0f m", g.bank_corner + 1, nc,
+             corner.dir > 0 ? "left" : "right", corner.min_radius);
+    ui::text(row, label, font::UI_BOLD, ui::SIZE_BODY, t.ink, ui::Align::Center);
+
+    i32 entry = track_bank_find(g.doc, s, (u32)g.bank_corner);
+    f32 deg = entry >= 0 ? Clamp(g.doc.banks[(u32)entry].deg, 0.0f, TRACK_BANK_EDIT_MAX_DEG) : 0.0f;
+    char buf[48];
+    if (deg > 0.0f) snprintf(buf, sizeof(buf), "%.1f\xC2\xB0", deg);
+    else snprintf(buf, sizeof(buf), "Auto (%.1f\xC2\xB0)", track_auto_camber_deg(corner));
+    ui::Id id = ui::make_id("bank_deg");
+    f32 v = deg;
+    if (ui::slider(id, next_row(c, 64), "Bank (outside high)", &v, 0.0f, TRACK_BANK_EDIT_MAX_DEG, 0.5f, buf) && v != deg) {
+        if (g.slider_drag != id) {
+            push_history();
+            g.slider_drag = id;
+        }
+        track_bank_set(&g.doc, s, (u32)g.bank_corner, v);
+        g.bank_focus = true;
+        mark_changed(true);
+    }
+    if (g.slider_drag == id && !ui::is_active(id)) g.slider_drag = 0;
+    u32 banked = 0;
+    for (const TrackBank& b : g.doc.banks) banked += track_bank_corner(s, b) >= 0 ? 1 : 0;
+    char line[96];
+    if (banked == 1) snprintf(line, sizeof(line), "1 banked corner; the others have a mild camber");
+    else if (banked) snprintf(line, sizeof(line), "%u banked corners; the others have a mild camber", banked);
+    else snprintf(line, sizeof(line), "All corners have a mild automatic camber");
+    issue_line(c, line, banked ? t.info : t.faint);
 }
 
 void panel_generate(Rect* c) {
@@ -1163,6 +1236,7 @@ f32 panel_contents(Rect c) {
         panel_name(&a);
         panel_edit(&a);
         panel_track(&a);
+        panel_banking(&a);
         panel_info(&a);
         panel_generate(&b);
         panel_file(&b);
@@ -1173,6 +1247,7 @@ f32 panel_contents(Rect c) {
     panel_name(&c);
     panel_edit(&c);
     panel_track(&c);
+    panel_banking(&c);
     panel_generate(&c);
     panel_info(&c);
     panel_file(&c);
