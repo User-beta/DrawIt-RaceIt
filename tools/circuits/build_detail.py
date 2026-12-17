@@ -1840,7 +1840,10 @@ def main():
             track = json.load(f)
         doc, text, _, track_rel = build_one(c, track)
         if c.get("wide_m"):
-            wide_files = [base + ".wide" + ext for ext in (".osm.json", ".rel.json", ".dem.json")]
+            # "wide_cache": another circuit's wide download that covers this one too (the Nurburg GP
+            # circuit lies inside the Nordschleife's).
+            wbase = os.path.join(CACHE, c.get("wide_cache", c["id"]))
+            wide_files = [wbase + ".wide" + ext for ext in (".osm.json", ".rel.json", ".dem.json")]
             if all(os.path.exists(p) for p in wide_files):
                 doc["wide"] = build_wide_section(c, track, doc, wide_files)
                 text = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))

@@ -130,7 +130,7 @@ first, then trees, water, car parks, run-off, roads, buildings.
 
 ## Size
 
-Files are kept to about 350 KB (520 KB for the Nordschleife and Le Mans, plus the Nordschleife's `wide` section), about 11 MB for all 34. When a circuit has
+Files are kept to about 350 KB (520 KB for the Nordschleife and Le Mans, plus the `wide` sections of the Nordschleife and the Nurburg GP circuit), about 11 MB for all 34. When a circuit has
 more, the minor far-away features (small buildings, paths and service roads, small car parks
 and land use, hedges and fences, tree rows and single trees) are kept only within
 `trimmed.minor_radius_m` of the track; everything else is kept within 1.5 km. If that is still
@@ -143,7 +143,9 @@ Circuits with `wide_m` in `tools/circuits/circuits.json` (the Nordschleife: 7000
 landscape out to that distance around the track's bounding box, so that the game shows the real
 hills, woods, meadows, villages and roads to the horizon. Fetched by `fetch_detail.py` (cache files
 `<id>.wide.osm.json`, `.wide.rel.json`, `.wide.dem.json`; `--wide-only` fetches just them) and built by
-`tools/circuits/build_wide.py` (called by `build_detail.py`). It is coarser than the rest of the file:
+`tools/circuits/build_wide.py` (called by `build_detail.py`). A circuit inside another one's wide
+download names it with `wide_cache` instead of fetching its own (the Nurburg GP circuit: `wide_m`
+4500 from the Nordschleife's cache). It is coarser than the rest of the file:
 
 | key | contents |
 | --- | --- |
@@ -176,5 +178,5 @@ hills, woods, meadows, villages and roads to the horizon. Fetched by `fetch_deta
 * `roads`, `railways`: what the main part does not have: main roads (secondary and up) and railways
   beyond its area, smaller roads beyond its trimming radius; simplified to 2.5 m; tunnels left out.
 
-The Nordschleife's file is about 1.7 MB with this section (the rest of the file stays within the
-limits above). Map data credit and licences as for the rest of the file.
+The Nordschleife's file is about 1.7 MB with this section, the Nurburg GP circuit's about 0.6 MB (the
+rest of the file stays within the limits above). Map data credit and licences as for the rest of the file.

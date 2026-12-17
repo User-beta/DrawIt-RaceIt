@@ -30,7 +30,7 @@
     {"id": "lusail",        "group": "world2027", "round": 23, "name": "Lusail",          "country": "Qatar",          "lat": 25.4900,  "lon": 51.4542,  "radius": 1600, "length_m": 5419,  "direction": "cw"},
     {"id": "abudhabi",      "group": "world2027", "round": 24, "name": "Abu Dhabi",       "country": "United Arab Emirates", "lat": 24.4700, "lon": 54.6040, "radius": 1800, "length_m": 5281, "direction": "ccw"},
 
-    {"id": "nurburg_gp",    "group": "classic", "name": "Nürburg GP",          "country": "Germany",        "lat": 50.3330,  "lon": 6.9440,   "radius": 1800, "length_m": 5148,  "direction": "cw"},
+    {"id": "nurburg_gp",    "group": "classic", "name": "Nürburg GP",          "country": "Germany",        "lat": 50.3330,  "lon": 6.9440,   "radius": 1800, "length_m": 5148,  "direction": "cw", "wide_m": 4500, "wide_cache": "nordschleife"},
     {"id": "nordschleife",  "group": "classic", "name": "Nürburg Nordschleife", "country": "Germany",        "lat": 50.3530,  "lon": 6.9750,   "radius": 6500, "length_m": 20832, "direction": "cw", "wide_m": 7000},
     {"id": "imola",         "group": "classic", "name": "Imola",                   "country": "Italy",          "lat": 44.3439,  "lon": 11.7167,  "radius": 1600, "length_m": 4909,  "direction": "ccw"},
     {"id": "hockenheim",    "group": "classic", "name": "Hockenheim",              "country": "Germany",        "lat": 49.3278,  "lon": 8.5656,   "radius": 1500, "length_m": 4574,  "direction": "cw"},
