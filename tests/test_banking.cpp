@@ -56,7 +56,7 @@ Vec3 numeric_normal(const Ground& g, Vec3 p) {
 }  // namespace
 
 TEST(bank_profile_zandvoort_table) {
-    // The real table: Tarzan (T1, a right) slightly banked at 4 deg, Hugenholtzbocht (T3, a left) at 19 deg
+    // The real table: Tarzan (T1, a right) slightly banked at 4 deg, Hugenholtzbocht (T3, a left) at 18 deg
     // and the Arie Luyendykbocht (T14, a right) at 18 deg, outside high; the rest of the lap only the mild
     // camber; no sudden twists.
     TrackDoc doc;
@@ -75,11 +75,11 @@ TEST(bank_profile_zandvoort_table) {
     printf("    zandvoort: T3 %.2f deg, T14 %.2f deg, steepest twist %.2f deg/m\n", (double)t3, (double)t14,
            (double)max_bank_rate_deg(w));
     // Left corner: outside on the right, so the right side is higher (positive); right corner: negative.
-    CHECK_NEAR(t3, 19.0f, 0.3f);
+    CHECK_NEAR(t3, 18.0f, 0.3f);
     CHECK_NEAR(t14, -18.0f, 0.3f);
     CHECK_NEAR(bank_deg_at(w, 230), -4.0f, 0.3f);  // Tarzan
     // Full bank over the table's span (the auto camber of the corner does not add to it).
-    for (f32 s = 640; s <= 760; s += 10) CHECK_NEAR(bank_deg_at(w, s), 19.0f, 0.3f);
+    for (f32 s = 640; s <= 760; s += 10) CHECK_NEAR(bank_deg_at(w, s), 18.0f, 0.3f);
     // The main straight and the rest: never more than the automatic camber.
     for (f32 s = 3900; s < 4250; s += 5) CHECK(fabsf(bank_deg_at(w, s)) <= TRACK_CAMBER_DEG + 0.01f);
     for (f32 s = 1000; s < 3300; s += 5) CHECK(fabsf(bank_deg_at(w, s)) <= TRACK_CAMBER_DEG + 0.01f);
@@ -91,7 +91,7 @@ TEST(bank_profile_zandvoort_table) {
     GroundHit hl, hr;
     g.sample(g.user, p - r * (w.half_width - 0.5f) + Vec3(0, 3, 0), &hl);
     g.sample(g.user, p + r * (w.half_width - 0.5f) + Vec3(0, 3, 0), &hr);
-    f32 want = 2.0f * (w.half_width - 0.5f) * tanf(19.0f * DEG_TO_RAD);
+    f32 want = 2.0f * (w.half_width - 0.5f) * tanf(18.0f * DEG_TO_RAD);
     CHECK(hl.surface == Surface::Asphalt && hr.surface == Surface::Asphalt);
     CHECK_NEAR(hr.height - hl.height, want, 0.1f);
 }

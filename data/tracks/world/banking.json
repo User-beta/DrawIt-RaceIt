@@ -8,7 +8,7 @@
    "layout_length_m": 4252.7,
    "corners": [
     {"name": "Tarzanbocht (T1)", "dir": "right", "from_m": 175, "to_m": 290, "deg": 4, "estimate": true, "sources": [4]},
-    {"name": "Hugenholtzbocht (T3)", "dir": "left", "from_m": 630, "to_m": 770, "deg": 19, "sources": [1, 2, 3, 5]},
+    {"name": "Hugenholtzbocht (T3)", "dir": "left", "from_m": 630, "to_m": 770, "deg": 18, "sources": [1, 2, 3, 5, 20]},
     {"name": "Arie Luyendykbocht (T14)", "dir": "right", "from_m": 3490, "to_m": 3725, "deg": 18, "sources": [1, 2, 3, 6]}
    ]
   },
@@ -74,6 +74,7 @@
   "16 https://www.formula1.com/en/information/brazil-autodromo-jose-carlos-pace-sao-paulo.5z2RfrmiTTfEP6Wnxv1yIW",
   "17 https://www.p1travel.com/en/blog/trackguide-read-all-about-the-interlagos-circuit",
   "18 https://www.carthrottle.com/news/what-makes-paddock-hill-bend-one-worlds-scariest-corners",
-  "19 https://www.fastcar.co.uk/motorsportnews/brands-hatch-track-guide/"
+  "19 https://www.fastcar.co.uk/motorsportnews/brands-hatch-track-guide/",
+  "20 https://topgear.nl/autonieuws/graden-zijn-de-arie-luyendijkbocht-en-hugenholtz"
  ]
 }

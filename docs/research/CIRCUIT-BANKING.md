@@ -15,7 +15,7 @@ What the built-in circuits' banked and cambered corners really look like, and ho
 - The table overrides that for named corners. `from_m` / `to_m` are metres along our layout line
   (`data/tracks/world/<id>.json`, from its start line in the racing direction) over which the corner is
   at full bank; the game adds cosine ramps in and out (half the span, at least 2 m per degree, 15..80 m),
-  so a 19 degree bank twists in over about 70 m.
+  so an 18 degree bank twists in over about 70 m.
 - The spans were matched to the layouts by curvature (the corner list of each layout: start, end, apex,
   turn angle, radius), so they sit on the corner as our line draws it.
 - `estimate: true` marks corners that are described as banked or off-camber but for which no published
@@ -26,7 +26,7 @@ What the built-in circuits' banked and cambered corners really look like, and ho
 | Circuit | Corner | Turns | Our span (m) | Bank | Basis |
 |---|---|---|---|---|---|
 | Zandvoort | Tarzanbocht (T1) | right, 180 deg hairpin | 175-290 | 4 deg (estimate) | Described as "slightly banked" [4]; no angle published |
-| Zandvoort | Hugenholtzbocht (T3) | left, ~180 deg | 630-770 | 19 deg | ~19 deg at the top [1][3][5]; the circuit says up to 18 deg [2]. Progressive: about 4.5 deg at the inside, rising (Fibonacci steps) to 19 deg (35 %) at the top [5] |
+| Zandvoort | Hugenholtzbocht (T3) | left, ~180 deg | 630-770 | 18 deg | The circuit gives up to 18 deg [2] (official figures after the rebuild: 6-18 deg across the road [20]); pre-opening reports said ~19 deg at the top [1][3][5]. Progressive: about 4.5-6 deg at the inside, rising (Fibonacci steps) to 18-19 deg at the top [5][20] |
 | Zandvoort | Arie Luyendykbocht (T14) | right, final corner onto the straight | 3490-3725 | 18 deg | 18 deg, 15-18 deg slope, max gradient 32 % [2][6]; "about 18" [1][3] |
 | Nordschleife | Caracciola-Karussell | left, ~210 deg, tight | 11950-12110 | 20 deg | "around 20 degrees" [3]; "around 17 degrees" [8]; concreted 1932, steep, slow, narrow [7] |
 | Madring (Madrid) | La Monumental (T12) | 550 m long sweep (a right on our layout) | 2450-2880 | 13.5 deg | 24 % gradient, the FIA maximum, about 13.5 deg [3][10]; [9] |
@@ -39,7 +39,7 @@ Notes per corner:
 
 - **Zandvoort.** The 2020 rebuild for the Dutch GP banked T3 and T14 (by Dromo). T3's bank is
   progressive across the road (steeper towards the outside); our road is a plane across, so it gets the
-  ~19 deg figure throughout. T14 is the steeper of the two by some reports and the shallower by others;
+  circuit's own 18 deg figure throughout (the top of the bank; the earlier ~19 deg was a pre-opening number, and a single plane at the maximum already overstates the inside of the road). T14 is the steeper of the two by some reports and the shallower by others;
   18 deg is the number all sources agree on. Turn 1 (Tarzan) only has a slight bank; it gets 4 deg so it
   reads as banked next to the 2.5 deg automatic camber. Scheivlak once "sloped to the right" [2]; it keeps
   the automatic camber.
@@ -98,3 +98,5 @@ tail); old files and codes load unchanged with no banked corners.
 18. Car Throttle, "What makes Paddock Hill Bend one of the world's scariest corners" -
     https://www.carthrottle.com/news/what-makes-paddock-hill-bend-one-worlds-scariest-corners
 19. Fast Car, Brands Hatch track guide - https://www.fastcar.co.uk/motorsportnews/brands-hatch-track-guide/
+20. TopGear Nederland, measuring the Arie Luyendijkbocht and Hugenholtzbocht -
+    https://topgear.nl/autonieuws/graden-zijn-de-arie-luyendijkbocht-en-hugenholtz
