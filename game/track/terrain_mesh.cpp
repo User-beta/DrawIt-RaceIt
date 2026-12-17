@@ -40,7 +40,7 @@ const LandLook& look_of(const TrackTerrain& t, TerrainLand c) {
     // The Eifel in summer: deep green meadows and pastures, darker and bluer than lowland lawns.
     static const LandLook EIFEL_GRASS = {0.74f, 0.88f, 0.62f, 0.02f, 0.00f, 0.00f, 0.0f};
     static const LandLook EIFEL_MEADOW = {0.70f, 0.86f, 0.55f, 0.06f, 0.00f, 0.00f, 0.0f};
-    static const LandLook EIFEL_FIELD = {0.80f, 0.86f, 0.54f, 0.28f, 0.00f, 0.00f, 0.0f};
+    static const LandLook EIFEL_FIELD = {0.76f, 0.87f, 0.54f, 0.12f, 0.00f, 0.00f, 0.0f};  // mostly green crops and leys
     switch (t.landscape) {
         case TerrainLandscape::ForestHills:
             if (t.mode != TerrainMode::Real) break;
@@ -95,7 +95,7 @@ void land_look(const TrackTerrain& t, Vec2 q, f32 r, f32 ny, u32* color, u32* bl
     if (forest) *forest = fo;
     if (fa > 0.0f && t.landscape == TerrainLandscape::ForestHills && t.mode == TerrainMode::Real) {
         // A patchwork of fields: some ripening grain (straw yellow) among the green crops and pastures.
-        f32 k = smoothstep(0.56f, 0.66f, terrain_noise(t.seed ^ 0x51e1du, q * (1.0f / 150.0f))) * fa;
+        f32 k = smoothstep(0.62f, 0.70f, terrain_noise(t.seed ^ 0x51e1du, q * (1.0f / 150.0f))) * fa;
         lk.r += 0.20f * k;
         lk.g += 0.05f * k;
         lk.b += 0.02f * k;
