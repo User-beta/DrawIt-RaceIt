@@ -1216,3 +1216,33 @@ void track_grid_slot(const TrackWorld& w, u32 slot, Vec3* pos, f32* heading) {
     if (pos) *pos = p + r * lateral;
     if (heading) *heading = atan2f(f.x, f.z);
 }
+
+f32 track_tv_spacing(const TrackWorld& w) { return Clamp(w.length / 14.0f, 120.0f, 220.0f); }
+
+void track_tv_spots(const TrackWorld& w, Array<TrackTvSpot>* out) {
+    out->clear();
+    f32 from = w.closed ? 0.0f : -20.0f;
+    f32 to = w.closed ? w.length : w.length + 40.0f;
+    f32 spacing = track_tv_spacing(w);
+    i32 k = 0;
+    for (f32 sd = from + 40.0f; sd < to - (w.closed ? 60.0f : 0.0f); sd += spacing, k++) {
+        Vec3 p, fwd, right;
+        track_frame(w, sd, &p, &fwd, &right);
+        f32 side = (k & 1) ? 1.0f : -1.0f;
+        f32 off = w.half_width + 9.0f;
+        TrackPos tp = track_locate(w, p, TRACK_NO_HINT);
+        const Array<TrackSide>& sides = w.side[side > 0 ? 1 : 0];
+        if (tp.index < sides.count) {
+            const TrackSide& ts = sides[tp.index];
+            if (ts.wall > 0) off = ts.wall + 2.5f;
+            off = Min(off, Max(ts.limit * 0.85f, w.half_width + 3.0f));
+        }
+        TrackTvSpot c;
+        c.pos = p + right * (side * off) + Vec3(0, 4.5f, 0) + fwd * 10.0f;
+        c.s = sd + 10.0f;
+        c.side = side;
+        GroundHit gh;
+        if (track_world_sample(w, c.pos, &gh) && gh.height + 3.0f > c.pos.y) c.pos.y = gh.height + 3.0f;
+        out->push(c);
+    }
+}

@@ -229,5 +229,15 @@ void track_frame(const TrackWorld& w, f32 s, Vec3* pos, Vec3* forward, Vec3* rig
 // 12 m apart. pos is on the road (y = road height); heading as described above.
 void track_grid_slot(const TrackWorld& w, u32 slot, Vec3* pos, f32* heading);
 
+// Trackside TV camera spots (the drive screen's TV camera; the scenery keeps their view of the road
+// clear): every `spacing` metres along the lap, on alternating sides (side +1 = right of travel), just
+// behind the barrier, 4.5 m up (never inside a bank).
+struct TrackTvSpot {
+    Vec3 pos;
+    f32 s = 0, side = 1;
+};
+f32 track_tv_spacing(const TrackWorld& w);
+void track_tv_spots(const TrackWorld& w, Array<TrackTvSpot>* out);
+
 inline f32 track_world_length(const TrackWorld& w) { return w.length; }
 inline bool track_world_closed(const TrackWorld& w) { return w.closed; }

@@ -47,6 +47,7 @@ enum : u8 {
     SCENERY_WAY = 4,        // a road, path or railway surface
     SCENERY_BUILT = 8,      // a building, stand or pit apron
     SCENERY_ANY = 15,       // any of the above (bits 4-5 hold the woods' leaf type: 1 needle, 2 broad, 3 mixed)
+    SCENERY_TV_VIEW = 64,   // a trackside TV camera's view of the road: no trees
 };
 
 enum class TreeKind : u8 { Broadleaf, Conifer, Palm, Bush, Count };

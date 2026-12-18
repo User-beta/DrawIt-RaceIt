@@ -304,6 +304,33 @@ void mask_corridor(Builder& b) {
     }
 }
 
+// The trackside TV cameras (track_tv_spots) look at the road over the ground between the camera and
+// the road's edge, out to about the next camera along the lap: no trees there (woods that reach the
+// barriers would fill the zoomed picture). Only trees give way.
+void mask_tv_views(Builder& b) {
+    Scenery& s = b.s;
+    const TrackWorld& w = b.w;
+    Grid8 g = mask_grid(s);
+    Array<TrackTvSpot> spots;
+    track_tv_spots(w, &spots);
+    const f32 reach = track_tv_spacing(w) * 0.6f, step = 8.0f;
+    Array<Vec2> fan;
+    for (const TrackTvSpot& sp : spots) {
+        Vec2 c = world_to_track(sp.pos);
+        fill_capsule(g, c, c, 12.0f, SCENERY_TV_VIEW);
+        fan.clear();
+        fan.push(c);
+        for (f32 d = -reach; d <= reach + 0.01f; d += step) {
+            f32 sd = sp.s + d;
+            if (!w.closed && (sd < 0.0f || sd > w.length)) continue;
+            Vec3 p, f, r;
+            track_frame(w, sd, &p, &f, &r);
+            fan.push(world_to_track(p + r * (sp.side * w.half_width)));
+        }
+        if (fan.count >= 3) fill_poly1(g, fan.data, fan.count, SCENERY_TV_VIEW);
+    }
+}
+
 // ---- Lines
 
 struct RawLine {
@@ -1028,11 +1055,11 @@ SceneryTree make_tree(TreeKind kind, Vec3 pos, u32 h, bool wood) {
 }
 
 bool tree_spot_free(const Scenery& s, Vec2 q, f32 crown) {
-    if (blocked(s, q, SCENERY_ANY)) return false;
+    if (blocked(s, q, SCENERY_ANY | SCENERY_TV_VIEW)) return false;
     f32 r = crown * 0.35f;
     const Vec2 o[4] = {Vec2(r, 0), Vec2(-r, 0), Vec2(0, r), Vec2(0, -r)};
     for (Vec2 v : o)
-        if (blocked(s, q + v, SCENERY_CORRIDOR | SCENERY_STRUCTURE | SCENERY_BUILT)) return false;
+        if (blocked(s, q + v, SCENERY_CORRIDOR | SCENERY_STRUCTURE | SCENERY_BUILT | SCENERY_TV_VIEW)) return false;
     return true;
 }
 
@@ -1431,6 +1458,7 @@ void scenery_build(const TrackWorld& w, const CircuitDetail* detail, Scenery* ou
     build_gantry(b);
     build_marshal_posts(b);
     build_catch_fences(b);
+    mask_tv_views(b);
 
     // Leaf raster for the woods (kept in the mask's spare bits would be cramped: store it in the chunks'
     // tree generation through a copy).
@@ -1454,8 +1482,8 @@ void scenery_chunk_trees(const Scenery& s, i32 cx, i32 cy, SceneryDensity d, Arr
     if (!s.world || cx < 0 || cy < 0 || cx >= s.cw || cy >= s.ch) return;
     u8 keep = d == SceneryDensity::High ? 255 : d == SceneryDensity::Medium ? 175 : 100;
     const SceneryChunk& c = s.chunks[(u32)(cy * s.cw + cx)];
-    for (u32 i : c.trees)
-        if (s.trees[i].rank < keep) out->push(s.trees[i]);
+    for (u32 i : c.trees)  // (placed before the TV cameras' views were marked: those give way here)
+        if (s.trees[i].rank < keep && !blocked(s, world_to_track(s.trees[i].pos), SCENERY_TV_VIEW)) out->push(s.trees[i]);
     // Woods and scattered trees: a jittered 7 m grid, kept by land class.
     const f32 sp = 7.0f;
     Vec2 mn, mx;
@@ -1488,11 +1516,11 @@ void scenery_chunk_trees(const Scenery& s, i32 cx, i32 cy, SceneryDensity d, Arr
             }
             if (p <= 0.0f || rnd(h, 13, 0x7u) >= p) continue;
             u8 m = scenery_mask_at(s, q);
-            if (m & 0x0F) continue;
+            if (m & (0x0F | SCENERY_TV_VIEW)) continue;
             // Leaf type: the detail area's woods (mask bits), else the wide raster or the landscape preset.
-            if (wood && s.real && !(m >> 4)) m |= (u8)(terrain_leaf(t, q) << 4);
+            if (wood && s.real && !((m >> 4) & 3)) m |= (u8)(terrain_leaf(t, q) << 4);
             TreeKind kind = land == TerrainLand::Scrub ? (rnd(h, 14, 0x9u) < 0.8f ? TreeKind::Bush : TreeKind::Broadleaf)
-                                                       : pick_kind(s, hash3(h, 15u, 0xbu), wood, (u8)(m >> 4));
+                                                       : pick_kind(s, hash3(h, 15u, 0xbu), wood, (u8)((m >> 4) & 3));
             SceneryTree tr = make_tree(kind, Vec3(0, 0, 0), h, wood);
             if (wood) {
                 tr.height *= s.wood_height;
