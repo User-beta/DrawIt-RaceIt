@@ -21,6 +21,8 @@ bool drive_track_build(const TrackDoc& doc, DriveTrack* out) {
         land.scale = out->shape.scale;
         land.layout_cum = out->layout_cum.data;
         land.layout_count = out->layout_cum.count - 1;
+        land.tunnels = out->tunnels.data;
+        land.tunnel_count = out->tunnels.count;
         lp = &land;
     }
     if (!track_world_build(out->doc, out->shape, &out->world, lp)) return false;

@@ -168,8 +168,10 @@ bool drive_test_command_line(const AppArgs& args, i32* exit_code) {
             return true;
         }
         // The real elevation, as in the game (--flat-land drives the circuit without it).
-        if (!args.has("--flat-land") && track_detail_load(track_get((u32)idx), &track.detail))
+        if (!args.has("--flat-land") && track_detail_load(track_get((u32)idx), &track.detail)) {
             track.layout_cum.copy_from(track_get((u32)idx).cum);
+            track_tunnels_apply(track_get((u32)idx), &track.tunnels);
+        }
         style = args.value("--circuit");
     } else if (args.has("--track-file")) {
         StrBuf text;

@@ -4,6 +4,8 @@
 
 #include "terrain_mesh.h"
 
+#include "../../engine/io/json.h"
+
 namespace {
 
 // ---------------------------------------------------------------------------------------------
@@ -49,8 +51,9 @@ f32 lap_gap(const TrackWorld& w, u32 i, u32 j) {
 }
 
 // Up to three legs of the track near q: per leg its nearest centre-line point. Inside a leg's corridor
-// when within its side's outer edge plus margin. low / high: the track surfaces there.
-bool corridor_at(const TrackWorld& w, Vec2 q, f32 margin, f32* low, f32* high) {
+// when within its side's outer edge plus margin. low / high: the track surfaces there. Legs whose
+// surface there is above `below` do not count (the piers of a bridge look for the roads under it).
+bool corridor_at(const TrackWorld& w, Vec2 q, f32 margin, f32* low, f32* high, f32 below = 1e30f) {
     const TrackGrid& g = w.vgrid;
     if (!g.w || !g.h) return false;
     f32 r = w.reach + margin + SEARCH_EXTRA;
@@ -94,8 +97,9 @@ bool corridor_at(const TrackWorld& w, Vec2 q, f32 margin, f32* low, f32* high) {
         const TrackSide& t = w.side[sd][i];
         f32 edge = Max(t.outer, t.wall > 0.0f ? t.wall + TRACK_WALL_T : 0.0f);
         if (d > edge + margin) continue;
-        inside = true;
         f32 h = track_side_height(w, i, sd, Min(d, t.outer));
+        if (h > below) continue;
+        inside = true;
         // Barriers stand above the run-off: count their tops.
         f32 top = h + (t.wall > 0.0f && d >= t.wall - 0.5f ? TRACK_WALL_H : 0.0f);
         lo = Min(lo, h);
@@ -105,6 +109,26 @@ bool corridor_at(const TrackWorld& w, Vec2 q, f32 margin, f32* low, f32* high) {
     if (low) *low = lo;
     if (high) *high = hi;
     return true;
+}
+
+// Nearest centre-line point to lap distance s.
+u32 point_at(const TrackWorld& w, f32 s) {
+    u32 n = w.pts.count;
+    if (!n) return 0;
+    f32 x = s + w.s0;
+    if (w.closed) {
+        x = fmodf(x, w.length);
+        if (x < 0.0f) x += w.length;
+    }
+    u32 lo = 0, hi = n - 1;
+    while (lo < hi) {
+        u32 mid = (lo + hi + 1) / 2;
+        if (w.cum[mid] <= x) lo = mid;
+        else hi = mid - 1;
+    }
+    u32 nx = lo + 1 < n ? lo + 1 : (w.closed ? 0 : lo);
+    f32 xn = lo + 1 < n ? w.cum[lo + 1] : (w.closed ? w.length : w.cum[lo]);
+    return (xn - x < x - w.cum[lo]) ? nx : lo;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -326,12 +350,110 @@ bool track_corridor_heights(const TrackWorld& w, Vec2 q, f32* lowest, f32* highe
 
 bool track_in_corridor(const TrackWorld& w, Vec2 q, f32 margin) { return corridor_at(w, q, margin, nullptr, nullptr); }
 
+namespace {
+
+// Bridge decks of the track span open ground: the land under each deck (and 4 m into its abutments) is
+// cut down to the lower road's level (crossings) or to the land / 2.5 m under the deck (the circuit's own
+// bridges). The corridors of the roads under it keep their own ground.
+struct DeckKeep {
+    const TrackWorld* w;
+    f32 below;
+};
+bool keep_lower_corridor(void* user, Vec2 q) {
+    const DeckKeep* k = (const DeckKeep*)user;
+    return corridor_at(*k->w, q, 0.0f, nullptr, nullptr, k->below);
+}
+
+void cut_under_decks(TrackWorld& w) {
+    u32 n = w.pts.count;
+    Array<TerrainCut> cuts;
+    for (const TrackSpan& sp : w.spans) {
+        if (sp.part != TrackPart::Deck || sp.count < 2) continue;
+        cuts.clear();
+        f32 top = 1e30f;
+        auto pt = [&](i32 m, u32* out) {
+            i64 j = (i64)sp.first + m;
+            if (w.closed) j = ((j % (i64)n) + (i64)n) % (i64)n;
+            else if (j < 0 || j >= (i64)n) return false;
+            *out = (u32)j;
+            return true;
+        };
+        auto floor_at = [&](u32 i) {
+            if (!sp.own) return sp.floor;
+            return Min(terrain_base_height(w.terrain, w.pts[i]), w.height[i] - TRACK_DECK_T - 2.5f);
+        };
+        for (u32 m = 0; m < sp.count; m++) {
+            u32 i;
+            if (pt((i32)m, &i)) top = Min(top, w.height[i]);
+        }
+        for (i32 m = -2; m + 1 < (i32)sp.count + 2; m++) {
+            u32 a, b;
+            if (!pt(m, &a) || !pt(m + 1, &b)) continue;
+            TerrainCut c;
+            c.a = w.pts[a];
+            c.b = w.pts[b];
+            c.ha = floor_at(a);
+            c.hb = floor_at(b);
+            c.half = Max(Max(w.side[0][a].outer, w.side[1][a].outer), Max(w.side[0][b].outer, w.side[1][b].outer)) + 0.6f;
+            c.square = true;
+            cuts.push(c);
+        }
+        DeckKeep keep{&w, top - 3.0f};
+        if (cuts.count) terrain_apply_cuts(&w.terrain, cuts.data, cuts.count, keep_lower_corridor, &keep);
+    }
+}
+
+}  // namespace
+
+void track_structures_open_decks(const TrackWorld& w, Array<Vec2>* out) {
+    out->clear();
+    f32 dh = w.half_width + TRACK_KERB_W + TRACK_DECK_RAIL + TRACK_WALL_T + 0.5f;
+    for (const TrackStructure& s : w.structures) {
+        if (s.kind != TrackStructKind::Underpass || !s.open || s.count < 2) continue;
+        u32 tp = point_at(w, s.s);
+        u32 best = 0;
+        for (u32 k = 1; k < s.count; k++)
+            if (distance(w.struct_pts[s.first + k].p, s.pos) < distance(w.struct_pts[s.first + best].p, s.pos)) best = k;
+        u32 a = best > 0 ? best - 1 : best, b = best + 1 < s.count ? best + 1 : best;
+        Vec2 ld = normalize(w.struct_pts[s.first + b].p - w.struct_pts[s.first + a].p);
+        Vec2 td = w.dir[tp];
+        f32 sn = Max(fabsf(td.x * ld.y - td.y * ld.x), MIN_SIN), cs = fabsf(dot(td, ld));
+        // The span reaches past the road's walls by about its depth (the land falls from the abutments to
+        // the road as under a real valley bridge), so it is more than a slot over the road.
+        f32 depth = Clamp(w.height[tp] - w.struct_pts[s.first + best].h, 0.0f, 30.0f);
+        f32 half = Min((s.half_w + WALL_GAP + WALL_T + 1.5f + depth) / sn + dh * cs / sn, 120.0f);
+        f32 x = s.s + w.s0;
+        out->push(Vec2(x - half, x + half));
+    }
+}
+
+u32 track_tunnels_from_json(Str text, Str id, Array<Vec2>* out) {
+    json::Doc jd;
+    if (!json::parse(&jd, text) || !jd.root || !jd.root->is_object()) return 0;
+    if (!str_eq(json::get_str(jd.root, "format", ""), "drawit-tunnels")) return 0;
+    const json::Value* circuits = json::get_array(jd.root, "circuits");
+    for (const json::Value* c = circuits ? circuits->first : nullptr; c; c = c->next) {
+        if (!str_eq(json::get_str(c, "id", ""), id)) continue;
+        u32 added = 0;
+        const json::Value* list = json::get_array(c, "tunnels");
+        for (const json::Value* k = list ? list->first : nullptr; k; k = k->next) {
+            f32 from = json::get_f32(k, "from_m", -1.0f), to = json::get_f32(k, "to_m", -1.0f);
+            if (!(from >= 0.0f) || !(to > from) || !(to - from < 5000.0f)) continue;
+            out->push(Vec2(from, to));
+            added++;
+        }
+        return added;
+    }
+    return 0;
+}
+
 void track_structures_build(TrackWorld* wp, const TrackLand* land) {
     TrackWorld& w = *wp;
     w.structures.clear();
     w.struct_pts.clear();
     TrackStructStats st;
     w.struct_stats = st;
+    if (w.pts.count >= 3 && w.vgrid.w) cut_under_decks(w);
     if (!land || !land->detail || w.pts.count < 3 || !w.vgrid.w) return;
     const CircuitDetail& d = *land->detail;
     auto to_track = [&](Vec2 p) { return circuit_detail_to_track(p, land->pivot, land->scale); };
@@ -490,6 +612,7 @@ void track_structures_build(TrackWorld* wp, const TrackLand* land) {
                 under = under || s.tunnel || s.level < 0;
             }
             bool tagged = over || under;
+            bool tag_under = under;
             f32 before = pr.u0 + (f32)run.a * STEP_M, after = L - (pr.u0 + (f32)run.b * STEP_M);
             if (!tagged && (before < CONTINUE_M || after < CONTINUE_M)) {
                 st.met += nh;
@@ -604,6 +727,14 @@ void track_structures_build(TrackWorld* wp, const TrackLand* land) {
             ts.s = h0.s;
             ts.pos = h0.pos;
             ts.track_h = track_height_at(w, h0.s);
+            // Under a bridge of the track: a road or railway that is not in a tunnel of its own, or anything
+            // under a deck the track is on already.
+            if (kind == TrackStructKind::Underpass) {
+                u32 tp = point_at(w, h0.s);
+                bool on_deck = tp < w.part.count && w.part[tp] == (u8)TrackPart::Deck;
+                bool line = c.what == TrackStructWhat::Road || c.what == TrackStructWhat::Railway;
+                ts.open = (on_deck || (line && !tag_under)) ? 1 : 0;
+            }
             ts.first = w.struct_pts.count;
             f32 wall_off = c.half_w + WALL_GAP + 0.2f;
             for (u32 k = ra; k <= rb; k++) {
@@ -847,7 +978,8 @@ void build_underpass(const TrackWorld& w, const TrackStructure& s, MeshPart* top
             Vec3 sl1 = at(f1.p - f1.n * hw, f1.h), sr1 = at(f1.p + f1.n * hw, f1.h);
             Vec3 n = normalize(cross(sr0 - sl0, sl1 - sl0));
             if (n.y < 0.0f) n = -n;
-            u32 c = inner ? (0xFFFFFFFFu & 0x80FFFFFFu) : (s.what == TrackStructWhat::Path ? PATH_TOP : 0xFFFFFFFFu);
+            bool dark = inner && !s.open;
+            u32 c = dark ? (0xFFFFFFFFu & 0x80FFFFFFu) : (s.what == TrackStructWhat::Path ? PATH_TOP : 0xFFFFFFFFu);
             f32 v0 = u / 8.0f, v1 = (u + len) / 8.0f;
             u32 a0 = vert(top, sl0, n, 0, v0, c), b0 = vert(top, sr0, n, hw * 2 / 8.0f, v0, c);
             u32 a1 = vert(top, sl1, n, 0, v1, c), b1 = vert(top, sr1, n, hw * 2 / 8.0f, v1, c);
@@ -865,9 +997,9 @@ void build_underpass(const TrackWorld& w, const TrackStructure& s, MeshPart* top
             f32 sg = sd ? 1.0f : -1.0f;
             quad(con, at(f0.p + f0.n * (sg * hw), f0.h + 0.06f), at(f1.p + f1.n * (sg * hw), f1.h + 0.06f),
                  at(f1.p + f1.n * (sg * wo), f1.h + 0.06f), at(f0.p + f0.n * (sg * wo), f0.h + 0.06f), UP,
-                 inner ? (CONCRETE_DARK & 0x80FFFFFFu) : CONCRETE_DARK);
+                 inner && !s.open ? (CONCRETE_DARK & 0x80FFFFFFu) : CONCRETE_DARK);
         }
-        if (q0.level || q1.level) {
+        if ((q0.level || q1.level) && !s.open) {
             // Tunnel: walls and ceiling (dark, little ambient light), from the portal on.
             f32 ceil0 = f0.h + sp.headroom_under, ceil1 = f1.h + sp.headroom_under;
             for (int sd = 0; sd < 2; sd++) {
@@ -895,8 +1027,9 @@ void build_underpass(const TrackWorld& w, const TrackStructure& s, MeshPart* top
                 lid_quad(w, lid, o0, t0, e0, o1, t1, e1);
             }
         }
-        // Portal where the trench meets the level part: a headwall across, with the opening.
-        if (q0.level != q1.level) {
+        // Portal where the trench meets the level part: a headwall across, with the opening (none under a
+        // bridge of the track: its deck and abutments are drawn with the track's spans).
+        if (q0.level != q1.level && !s.open) {
             const Frame& f = q0.level ? f1 : f0;  // the portal stands at the trench's last point
             const TrackStructPoint& q = q0.level ? q1 : q0;
             const Frame& fin = q0.level ? f0 : f1;  // one point into the level part
@@ -930,14 +1063,17 @@ void build_underpass(const TrackWorld& w, const TrackStructure& s, MeshPart* top
     }
 }
 
-// The track's own crossings: retaining walls along the lower road where the upper road's embankment
-// rises beside it (the abutments under the deck), with a cap back to the embankment.
+// The track's own crossings: retaining walls along the lower road where the land beside it (the upper
+// road's embankment, a cutting) rises well above its run-off, with a cap back to the land. Not in tunnels
+// or on decks (they have their own walls).
 void build_abutments(const TrackWorld& w, MeshPart* con, MeshPart* lid) {
     if (!w.levels.count || !w.level_leg.count) return;
     u32 segs = w.segment_count();
     for (u32 k = 0; k < segs; k++) {
         u32 i0 = k, i1 = next_pt(w, k);
         if (w.level_leg[i0] != 2 || w.level_leg[i1] != 2) continue;
+        if (track_in_tunnel(w, i0) || track_in_tunnel(w, i1)) continue;
+        if (w.part.count && (w.part[i0] == (u8)TrackPart::Deck || w.part[i1] == (u8)TrackPart::Deck)) continue;
         for (int sd = 0; sd < 2; sd++) {
             f32 sg = sd ? 1.0f : -1.0f;
             const TrackSide &t0 = w.side[sd][i0], &t1 = w.side[sd][i1];
@@ -954,11 +1090,241 @@ void build_abutments(const TrackWorld& w, MeshPart* con, MeshPart* lid) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// The track's own bridges and tunnels (TrackWorld::spans)
+
+constexpr f32 PIER_MAX_SPAN = 40.0f;   // longer spans get piers in between
+constexpr f32 PIER_COL = 0.6f;         // half size of a pier's columns
+constexpr f32 PIER_CAP = 0.9f;         // depth of the pier's cap beam
+constexpr f32 ABUT_M = 8.0f;           // an abutment reaches this far back under the road
+constexpr f32 RAIL_H = 1.4f;           // deck railing above the barrier's foot
+constexpr f32 LAMP_EVERY = 6.0f, LAMP_LEN = 3.5f;
+constexpr u32 DECK_UNDER = rgba(132, 130, 125) & 0xC8FFFFFFu;
+constexpr u32 STEEL = rgba(120, 124, 128);
+constexpr u32 TUNNEL_WALL = rgba(178, 176, 168) & 0x50FFFFFFu;  // pale tiles, little ambient light
+constexpr u32 TUNNEL_CEIL = rgba(70, 70, 72) & 0x40FFFFFFu;
+constexpr u32 LAMP_COLOR = rgba(255, 232, 190);
+
+bool span_pt(const TrackWorld& w, const TrackSpan& sp, i32 m, u32* out) {
+    i64 n = (i64)w.pts.count, j = (i64)sp.first + m;
+    if (w.closed) j = ((j % n) + n) % n;
+    else if (j < 0 || j >= n) return false;
+    *out = (u32)j;
+    return true;
+}
+
+Vec2 side_at(const TrackWorld& w, u32 i, int sd, f32 e) { return w.pts[i] + right_of(w.dir[i]) * ((sd ? 1.0f : -1.0f) * e); }
+
+// Where a pier's footprint (radius r around q) would stand in the way of what passes under the deck at
+// height deck_h: another leg of the track (its corridor) or a road, railway or path of a structure.
+bool pier_blocked(const TrackWorld& w, Vec2 q, f32 r, f32 deck_h) {
+    if (corridor_at(w, q, r + 0.3f, nullptr, nullptr, deck_h - 3.0f)) return true;
+    for (const TrackStructure& s : w.structures) {
+        if (distance(s.pos, q) > 400.0f) continue;
+        f32 keep = s.half_w + WALL_GAP + WALL_T + 1.0f + r;
+        for (u32 k = 0; k < s.count; k++)
+            if (length_sq(w.struct_pts[s.first + k].p - q) < keep * keep) return true;
+    }
+    return false;
+}
+
+void build_deck(const TrackWorld& w, const TrackSpan& sp, MeshPart* con) {
+    if (sp.count < 2) return;
+    // Underside and fascias.
+    f32 u = 0;
+    Array<f32> us;
+    us.resize(sp.count);
+    for (u32 m = 0; m < sp.count; m++) {
+        u32 i, j;
+        span_pt(w, sp, (i32)m, &i);
+        us[m] = u;
+        if (m + 1 < sp.count && span_pt(w, sp, (i32)m + 1, &j)) u += distance(w.pts[i], w.pts[j]);
+    }
+    f32 total = u;
+    for (u32 m = 0; m + 1 < sp.count; m++) {
+        u32 i0, i1;
+        span_pt(w, sp, (i32)m, &i0);
+        span_pt(w, sp, (i32)m + 1, &i1);
+        f32 b0 = w.height[i0] - TRACK_DECK_T, b1 = w.height[i1] - TRACK_DECK_T;
+        Vec2 l0 = side_at(w, i0, 0, w.side[0][i0].outer), r0 = side_at(w, i0, 1, w.side[1][i0].outer);
+        Vec2 l1 = side_at(w, i1, 0, w.side[0][i1].outer), r1 = side_at(w, i1, 1, w.side[1][i1].outer);
+        quad(con, at(l0, b0), at(r0, b0), at(r1, b1), at(l1, b1), -UP, DECK_UNDER);
+        for (int sd = 0; sd < 2; sd++) {
+            const TrackSide &t0 = w.side[sd][i0], &t1 = w.side[sd][i1];
+            Vec2 o0 = sd ? r0 : l0, o1 = sd ? r1 : l1;
+            Vec3 out = track_dir_to_world(right_of(w.dir[i0]) * (sd ? 1.0f : -1.0f));
+            quad(con, at(o0, b0), at(o1, b1), at(o1, t0.edge_h + 0.15f + (t1.edge_h - t0.edge_h)), at(o0, t0.edge_h + 0.15f), out, CONCRETE);
+            // Railing on top of the barrier: a steel rail on posts.
+            if (t0.wall <= 0.0f || t1.wall <= 0.0f) continue;
+            f32 e0 = t0.wall + TRACK_WALL_T * 0.5f, e1 = t1.wall + TRACK_WALL_T * 0.5f;
+            f32 f0 = track_side_height(w, i0, sd, t0.wall), f1 = track_side_height(w, i1, sd, t1.wall);
+            Vec2 p0 = side_at(w, i0, sd, e0), p1 = side_at(w, i1, sd, e1);
+            Vec2 a = right_of(w.dir[i0]) * 0.04f;
+            quad(con, at(p0 + a, f0 + RAIL_H - 0.1f), at(p1 + a, f1 + RAIL_H - 0.1f), at(p1 + a, f1 + RAIL_H), at(p0 + a, f0 + RAIL_H), out, STEEL);
+            quad(con, at(p0 - a, f0 + RAIL_H - 0.1f), at(p1 - a, f1 + RAIL_H - 0.1f), at(p1 - a, f1 + RAIL_H), at(p0 - a, f0 + RAIL_H), -out, STEEL);
+            quad(con, at(p0 - a, f0 + RAIL_H), at(p1 - a, f1 + RAIL_H), at(p1 + a, f1 + RAIL_H), at(p0 + a, f0 + RAIL_H), UP, STEEL);
+            if ((m & 1) == 0) {
+                Vec3 along = track_dir_to_world(w.dir[i0]), across = track_dir_to_world(right_of(w.dir[i0]));
+                box(con, at(p0, f0 + TRACK_WALL_H), along, across, 0.04f, 0.04f, 0.0f, RAIL_H - TRACK_WALL_H - 0.1f, STEEL);
+            }
+        }
+    }
+    // Abutments at both ends: a block under the road from the span's end back ABUT_M into the embankment,
+    // its front facing the open span.
+    for (int end = 0; end < 2; end++) {
+        i32 m0 = end ? (i32)sp.count - 1 : 0, dir = end ? 1 : -1;
+        u32 f;
+        span_pt(w, sp, m0, &f);
+        Vec3 face = track_dir_to_world(w.dir[f] * (f32)(-dir));
+        f32 g = 1e30f;
+        for (int sd = 0; sd < 2; sd++)
+            for (f32 e = 0.0f; e <= w.side[sd][f].outer; e += 2.0f) g = Min(g, terrain_height(w.terrain, side_at(w, f, sd, e)));
+        g = Min(g, w.height[f] - TRACK_DECK_T) - 0.5f;
+        Vec2 L = side_at(w, f, 0, w.side[0][f].outer), R = side_at(w, f, 1, w.side[1][f].outer);
+        quad(con, at(L, g), at(R, g), at(R, w.height[f] - TRACK_DECK_T), at(L, w.height[f] - TRACK_DECK_T), face, CONCRETE);
+        // Wing walls along the sides.
+        u32 a = f;
+        f32 back = 0;
+        for (i32 k = 1; back < ABUT_M; k++) {
+            u32 b;
+            if (!span_pt(w, sp, m0 + dir * k, &b)) break;
+            for (int sd = 0; sd < 2; sd++) {
+                Vec2 pa = side_at(w, a, sd, w.side[sd][a].outer), pb = side_at(w, b, sd, w.side[sd][b].outer);
+                f32 ga = Min(terrain_height(w.terrain, pa), w.side[sd][a].edge_h) - 0.5f, gb = Min(terrain_height(w.terrain, pb), w.side[sd][b].edge_h) - 0.5f;
+                if (a == f) ga = g;
+                Vec3 out = track_dir_to_world(right_of(w.dir[a]) * (sd ? 1.0f : -1.0f));
+                quad(con, at(pa, ga), at(pb, gb), at(pb, w.side[sd][b].edge_h + 0.15f), at(pa, w.side[sd][a].edge_h + 0.15f), out, CONCRETE);
+            }
+            back += distance(w.pts[a], w.pts[b]);
+            a = b;
+        }
+    }
+    // Piers: none in the clearance of what passes under; supports at most PIER_MAX_SPAN apart where
+    // possible (else the span is longer).
+    if (total <= PIER_MAX_SPAN) return;
+    Array<u8> ok;
+    ok.resize(sp.count);
+    for (u32 m = 0; m < sp.count; m++) {
+        u32 i;
+        span_pt(w, sp, (i32)m, &i);
+        ok[m] = 0;
+        if (us[m] < 6.0f || total - us[m] < 6.0f) continue;
+        f32 under = w.height[i] - TRACK_DECK_T - PIER_CAP;
+        f32 off = Min(w.side[0][i].outer, w.side[1][i].outer) - 1.6f;
+        bool good = off > 1.0f;
+        for (int sd = 0; sd < 2 && good; sd++) {
+            Vec2 c = side_at(w, i, sd, off);
+            good = !pier_blocked(w, c, PIER_COL * 1.5f, w.height[i]) && terrain_height(w.terrain, c) < under - 1.0f;
+        }
+        good = good && !pier_blocked(w, w.pts[i], PIER_COL, w.height[i]);
+        ok[m] = good ? 1 : 0;
+    }
+    f32 last = 0;
+    for (;;) {
+        if (total - last <= PIER_MAX_SPAN) break;
+        i32 pick = -1;
+        for (u32 m = 0; m < sp.count; m++)
+            if (ok[m] && us[m] > last + 8.0f && us[m] <= last + PIER_MAX_SPAN) pick = (i32)m;  // the farthest
+        if (pick < 0)
+            for (u32 m = 0; m < sp.count && pick < 0; m++)
+                if (ok[m] && us[m] > last + PIER_MAX_SPAN) pick = (i32)m;  // the next one: a longer span
+        if (pick < 0) break;
+        u32 i;
+        span_pt(w, sp, pick, &i);
+        last = us[(u32)pick];
+        f32 top = w.height[i] - TRACK_DECK_T;
+        f32 off = Min(w.side[0][i].outer, w.side[1][i].outer) - 1.6f;
+        Vec3 along = track_dir_to_world(w.dir[i]), across = track_dir_to_world(right_of(w.dir[i]));
+        for (int sd = 0; sd < 2; sd++) {
+            Vec2 c = side_at(w, i, sd, off);
+            f32 g = terrain_height(w.terrain, c) - 0.5f;
+            box(con, at(c, g), along, across, PIER_COL, PIER_COL, 0.0f, top - PIER_CAP - g, CONCRETE);
+        }
+        f32 cap = Min(w.side[0][i].outer, w.side[1][i].outer) - 0.4f;
+        box(con, at(w.pts[i], top - PIER_CAP), along, across, 0.7f, cap, 0.0f, PIER_CAP - 0.02f, CONCRETE);
+    }
+}
+
+void build_tunnel(const TrackWorld& w, const TrackSpan& sp, MeshPart* con, MeshPart* lamp, MeshPart* lid) {
+    if (sp.count < 2) return;
+    f32 hw = w.half_width;
+    auto wall_e = [&](u32 i, int sd) {
+        const TrackSide& t = w.side[sd][i];
+        return t.wall > 0.0f ? t.wall + TRACK_WALL_T : hw + TRACK_KERB_W + TRACK_TUNNEL_SIDE + TRACK_WALL_T;
+    };
+    f32 u = 0;
+    for (u32 m = 0; m + 1 < sp.count; m++) {
+        u32 i0, i1;
+        span_pt(w, sp, (i32)m, &i0);
+        span_pt(w, sp, (i32)m + 1, &i1);
+        f32 len = distance(w.pts[i0], w.pts[i1]);
+        f32 c0 = w.height[i0] + TRACK_TUNNEL_HEADROOM, c1 = w.height[i1] + TRACK_TUNNEL_HEADROOM;
+        Vec2 e[2][2];
+        for (int sd = 0; sd < 2; sd++) {
+            f32 ea = wall_e(i0, sd), eb = wall_e(i1, sd);
+            e[sd][0] = side_at(w, i0, sd, ea);
+            e[sd][1] = side_at(w, i1, sd, eb);
+            Vec3 in = track_dir_to_world(right_of(w.dir[i0]) * (sd ? -1.0f : 1.0f));
+            f32 f0 = track_side_height(w, i0, sd, ea) - 0.1f, f1 = track_side_height(w, i1, sd, eb) - 0.1f;
+            quad(con, at(e[sd][0], f0), at(e[sd][1], f1), at(e[sd][1], c1), at(e[sd][0], c0), in, TUNNEL_WALL, 2.0f);
+            // A concrete walkway from the road's edge to the wall (no grass under the roof).
+            f32 ka = hw + 0.05f;
+            if (ea > ka + 0.2f && eb > ka + 0.2f) {
+                Vec2 k0 = side_at(w, i0, sd, ka), k1 = side_at(w, i1, sd, ka);
+                f32 g0 = Max(track_side_height(w, i0, sd, ka), f0 + 0.1f) + 0.05f;
+                f32 g1 = Max(track_side_height(w, i1, sd, ka), f1 + 0.1f) + 0.05f;
+                quad(con, at(k0, g0), at(k1, g1), at(e[sd][1], g1), at(e[sd][0], g0), UP, TUNNEL_WALL);
+            }
+            // Roof over the tunnel and a slope of land from its edge down / up to the ground.
+            Vec2 r0 = side_at(w, i0, sd, ea + 0.6f), r1 = side_at(w, i1, sd, eb + 0.6f);
+            Vec3 out = -in;
+            quad(con, at(r0, c0), at(r1, c1), at(r1, c1 + 0.6f), at(r0, c0 + 0.6f), out, CONCRETE);
+            Vec2 o0 = side_at(w, i0, sd, ea + 0.6f + LID_M), o1 = side_at(w, i1, sd, eb + 0.6f + LID_M);
+            lid_quad(w, lid, r0, c0 + 0.6f, o0, r1, c1 + 0.6f, o1);
+        }
+        quad(con, at(e[0][0], c0), at(e[1][0], c0), at(e[1][1], c1), at(e[0][1], c1), -UP, TUNNEL_CEIL);
+        Vec2 t0 = side_at(w, i0, 0, wall_e(i0, 0) + 0.6f), t1 = side_at(w, i1, 0, wall_e(i1, 0) + 0.6f);
+        Vec2 s0 = side_at(w, i0, 1, wall_e(i0, 1) + 0.6f), s1 = side_at(w, i1, 1, wall_e(i1, 1) + 0.6f);
+        quad(con, at(t0, c0 + 0.6f), at(s0, c0 + 0.6f), at(s1, c1 + 0.6f), at(t1, c1 + 0.6f), UP, CONCRETE);
+        // Two strips of lights along the ceiling.
+        if (fmodf(u, LAMP_EVERY) < LAMP_LEN)
+            for (int sd = 0; sd < 2; sd++) {
+                f32 off = hw * 0.45f * (sd ? 1.0f : -1.0f);
+                Vec2 a0 = w.pts[i0] + right_of(w.dir[i0]) * (off - 0.18f), b0 = w.pts[i0] + right_of(w.dir[i0]) * (off + 0.18f);
+                Vec2 a1 = w.pts[i1] + right_of(w.dir[i1]) * (off - 0.18f), b1 = w.pts[i1] + right_of(w.dir[i1]) * (off + 0.18f);
+                quad(lamp, at(a0, c0 - 0.06f), at(b0, c0 - 0.06f), at(b1, c1 - 0.06f), at(a1, c1 - 0.06f), -UP, LAMP_COLOR);
+            }
+        u += len;
+    }
+    // Portals: a headwall across the whole run-off at both ends, with the opening.
+    for (int end = 0; end < 2; end++) {
+        i32 m0 = end ? (i32)sp.count - 1 : 0;
+        u32 f;
+        span_pt(w, sp, m0, &f);
+        Vec2 fwd = w.dir[f] * (end ? 1.0f : -1.0f);
+        Vec3 face = track_dir_to_world(fwd);
+        f32 h = w.height[f], top = h + TRACK_TUNNEL_HEADROOM + 1.0f;
+        f32 el = wall_e(f, 0), er = wall_e(f, 1);
+        f32 ol = Max(w.side[0][f].outer, el + 1.0f) + 0.6f, orr = Max(w.side[1][f].outer, er + 1.0f) + 0.6f;
+        Vec2 L0 = side_at(w, f, 0, ol), Lo = side_at(w, f, 0, el), Ro = side_at(w, f, 1, er), R0 = side_at(w, f, 1, orr);
+        f32 bot = h - 0.6f;
+        quad(con, at(L0, bot), at(Lo, bot), at(Lo, top), at(L0, top), face, CONCRETE);
+        quad(con, at(Ro, bot), at(R0, bot), at(R0, top), at(Ro, top), face, CONCRETE);
+        quad(con, at(Lo, h + TRACK_TUNNEL_HEADROOM), at(Ro, h + TRACK_TUNNEL_HEADROOM), at(Ro, top), at(Lo, top), face, CONCRETE);
+        Vec2 back = -fwd * 0.8f;
+        quad(con, at(L0, top), at(R0, top), at(R0 + back, top), at(L0 + back, top), UP, CONCRETE);
+        quad(con, at(L0, bot), at(L0 + back, bot), at(L0 + back, top), at(L0, top), track_dir_to_world(right_of(fwd) * -1.0f), CONCRETE);
+        quad(con, at(R0, bot), at(R0 + back, bot), at(R0 + back, top), at(R0, top), track_dir_to_world(right_of(fwd)), CONCRETE);
+    }
+}
+
 }  // namespace
 
 void track_structures_mesh(const TrackWorld& w, MeshData* out) {
     bool abut = w.levels.count > 0;
-    if (!w.structures.count && !abut) return;
+    bool any_tunnel = false;
+    for (const TrackSpan& sp : w.spans) any_tunnel = any_tunnel || sp.part == TrackPart::Tunnel;
+    if (!w.structures.count && !abut && !w.spans.count) return;
     bool any_road = false, any_path = false, any_rail = false;
     for (const TrackStructure& s : w.structures) {
         any_road = any_road || s.what == TrackStructWhat::Road || s.what == TrackStructWhat::PitLane;
@@ -970,7 +1336,9 @@ void track_structures_mesh(const TrackWorld& w, MeshData* out) {
     out->part(MeshMaterial::Terrain);
     if (any_road) out->part(MeshMaterial::Asphalt);
     if (any_rail) out->part(MeshMaterial::Gravel);
+    if (any_tunnel) out->part(MeshMaterial::Lamp);
     MeshPart* con = out->part(MeshMaterial::Plain);
+    MeshPart* lamp = any_tunnel ? out->part(MeshMaterial::Lamp) : nullptr;
     MeshPart* lid = out->part(MeshMaterial::Terrain);
     MeshPart* road = any_road ? out->part(MeshMaterial::Asphalt) : nullptr;
     MeshPart* rail = any_rail ? out->part(MeshMaterial::Gravel) : nullptr;
@@ -981,4 +1349,8 @@ void track_structures_mesh(const TrackWorld& w, MeshData* out) {
         else build_underpass(w, s, top, con, lid);
     }
     if (abut) build_abutments(w, con, lid);
+    for (const TrackSpan& sp : w.spans) {
+        if (sp.part == TrackPart::Deck) build_deck(w, sp, con);
+        else build_tunnel(w, sp, con, lamp, lid);
+    }
 }

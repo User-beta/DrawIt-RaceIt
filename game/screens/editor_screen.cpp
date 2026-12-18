@@ -62,6 +62,8 @@ struct Editor {
     ui::Id slider_drag = 0;     // slider whose drag already pushed history
     i32 bank_corner = 0;        // the corner the Banking panel shows (index into shape.corners)
     bool bank_focus = false;    // ... ringed on the canvas once the player picked or banked one
+    i32 cross_sel = 0;          // the crossing the Crossings panel shows (index into shape.crossings)
+    bool cross_focus = false;   // ... ringed on the canvas once the player clicked or changed one
 
     u32 seed_base = 0;
     u32 seed_count = 0;
@@ -114,6 +116,7 @@ void doc_reset(TrackDoc* d, TrackKind kind) {
     d->generator = 0;
     d->seed = 0;
     d->banks.clear();
+    d->crossings.clear();
 }
 
 void mark_changed(bool geometry) {
@@ -178,7 +181,8 @@ u32 fresh_seed() {
 void generate(TrackGenerator gen, u32 seed) {
     push_history();
     track_generate(gen, seed, &g.doc);
-    g.doc.banks.clear();  // a new layout: its corners are not the old ones
+    g.doc.banks.clear();  // a new layout: its corners and crossings are not the old ones
+    g.doc.crossings.clear();
     track_doc_sanitize(&g.doc);
     normalize_if_needed();
     g.last_style = (i32)gen;
@@ -398,12 +402,68 @@ void finish_stroke() {
     g.doc.generator = 0;
     g.doc.seed = 0;
     g.doc.banks.clear();
+    g.doc.crossings.clear();
     track_normalize(&g.doc);
     g.stroke.clear();
     after_replace();
 }
 
+// The crossing under screen point m (its marker), or -1.
+i32 crossing_at(Vec2 m) {
+    f32 r = Max(pt(16), g.doc.width_m * g.zoom * 0.9f);
+    i32 best = -1;
+    f32 best_d = r;
+    for (u32 k = 0; k < g.shape.crossings.count; k++) {
+        f32 d = distance(to_screen(g.shape.crossings[k].pos), m);
+        if (d < best_d) {
+            best_d = d;
+            best = (i32)k;
+        }
+    }
+    return best;
+}
+
+// What crossing k is: a tunnel or a bridge, and whether its first pass (seg_a) goes over.
+void crossing_style(u32 k, bool* tunnel, bool* a_over) {
+    i32 e = track_cross_find(g.doc, g.shape, k);
+    *tunnel = e >= 0 && g.doc.crossings[(u32)e].tunnel;
+    *a_over = e >= 0 && g.doc.crossings[(u32)e].over == 1;  // default: the later pass goes over
+}
+
+void set_crossing_style(u32 k, bool tunnel, bool a_over) {
+    bool t0, a0;
+    crossing_style(k, &t0, &a0);
+    if (t0 == tunnel && a0 == a_over) return;
+    push_history();
+    track_cross_set(&g.doc, g.shape, k, tunnel ? 1 : 0, a_over ? 1 : 0);
+    g.cross_sel = (i32)k;
+    g.cross_focus = true;
+    mark_changed(true);
+}
+
 void finish_drag() {
+    // A click on a crossing picks it (the Crossings panel shows it); a click on the picked one goes on to
+    // its next structure: bridge, the other leg over, tunnel, tunnel under the other leg.
+    if (g.drag_px < pt(6) && g.drag != Drag::MoveDot && g.drag_button == input::MouseButton::Left) {
+        i32 k = crossing_at(g.press_pos);
+        if (k >= 0) {
+            if (g.cross_focus && g.cross_sel == k) {
+                bool tunnel, a_over;
+                crossing_style((u32)k, &tunnel, &a_over);
+                u32 step = (tunnel ? 2u : 0u) + (a_over ? 1u : 0u);
+                step = (step + 1) % 4;
+                set_crossing_style((u32)k, step >= 2, (step & 1) != 0);
+            }
+            g.cross_sel = k;
+            g.cross_focus = true;
+            g.bank_focus = false;
+            g.drag = Drag::None;
+            g.drag_dot = -1;
+            g.drag_pushed = false;
+            g.stroke.clear();
+            return;
+        }
+    }
     switch (g.drag) {
         case Drag::Stroke: finish_stroke(); break;
         case Drag::MoveDot:
@@ -771,22 +831,45 @@ void draw_road(f32* road_px_out) {
         cv->line(sp + sd * a * 0.5f, sp - sd * a * 0.5f - sn * a, Max(1.0f, pt(1.8f)), c);
     }
 
-    // Bridges where the line crosses itself: a deck with rails over the crossing, on the later leg (the
-    // one that goes over in 3D; track_world.cpp).
-    for (const Crossing& c : s.crossings) {
-        u32 i = c.seg_b, j = (i + 1 < n) ? i + 1 : 0;
-        Vec2 sd = normalize(scr[j] - scr[i]);
-        if (length_sq(sd) == 0.0f) continue;
+    // Crossings (track_world.h): a bridge draws the upper road's deck with rails over the lower one; a
+    // tunnel draws the upper road plain on top and portals on the lower road on both sides of it. The
+    // upper road is the later one in the lap unless the player chose otherwise (click a crossing).
+    for (u32 k = 0; k < s.crossings.count; k++) {
+        const Crossing& c = s.crossings[k];
+        bool tunnel, a_over;
+        crossing_style(k, &tunnel, &a_over);
+        u32 iu = a_over ? c.seg_a : c.seg_b, il = a_over ? c.seg_b : c.seg_a;
+        auto dir_of = [&](u32 i) {
+            u32 j = (i + 1 < n) ? i + 1 : 0;
+            return normalize(scr[j] - scr[i]);
+        };
+        Vec2 sd = dir_of(iu), ld = dir_of(il);
+        if (length_sq(sd) == 0.0f || length_sq(ld) == 0.0f) continue;
         Vec2 sp = to_screen(c.pos);
-        f32 half_len = road * 0.9f + pt(5);
         f32 half_w = road * 0.5f + pt(3);
-        // The upper road (the later one in the lap, as in 3D) casts a dark outline over the lower one.
-        cv->rotated_rect(sp, sd, Vec2(half_len + pt(1.5f), half_w + pt(2.5f)), pt(3), color_alpha(rgba8(10, 12, 18), 0.55f));
-        cv->rotated_rect(sp, sd, Vec2(half_len, half_w), pt(2), color_mix_white(asphalt, 0.12f));
-        Vec2 side = perp(sd) * half_w;
-        Color rail = color_alpha(t.ink, 0.85f);
-        cv->line(sp + side - sd * half_len, sp + side + sd * half_len, Max(1.0f, pt(1.6f)), rail);
-        cv->line(sp - side - sd * half_len, sp - side + sd * half_len, Max(1.0f, pt(1.6f)), rail);
+        f32 sn = Max(fabsf(sd.x * ld.y - sd.y * ld.x), 0.35f);
+        f32 half_len = (road * 0.5f + pt(4)) / sn + pt(4);
+        Color shadow = color_alpha(rgba8(10, 12, 18), 0.55f);
+        if (!tunnel) {
+            // The upper road casts a dark outline over the lower one.
+            cv->rotated_rect(sp, sd, Vec2(half_len + pt(1.5f), half_w + pt(2.5f)), pt(3), shadow);
+            cv->rotated_rect(sp, sd, Vec2(half_len, half_w), pt(2), color_mix_white(asphalt, 0.12f));
+            Vec2 side = perp(sd) * half_w;
+            Color rail = color_alpha(t.ink, 0.85f);
+            cv->line(sp + side - sd * half_len, sp + side + sd * half_len, Max(1.0f, pt(1.6f)), rail);
+            cv->line(sp - side - sd * half_len, sp - side + sd * half_len, Max(1.0f, pt(1.6f)), rail);
+        } else {
+            // The lower road darkens into the tunnel; portals (thick bars) where it goes under.
+            f32 tl = (road * 0.5f + pt(6)) / sn + pt(6);
+            cv->rotated_rect(sp, ld, Vec2(tl, road * 0.5f + pt(2)), pt(2), color_alpha(rgba8(8, 10, 14), 0.8f));
+            Vec2 across = perp(ld) * (road * 0.5f + pt(4));
+            for (int e = -1; e <= 1; e += 2) {
+                Vec2 q = sp + ld * (tl * (f32)e);
+                cv->line(q - across, q + across, Max(2.0f, pt(3.5f)), color_alpha(t.ink, 0.9f));
+            }
+            cv->rotated_rect(sp, sd, Vec2(half_len, road * 0.5f), pt(1), asphalt);
+        }
+        if (g.cross_focus && (i32)k == g.cross_sel) cv->circle_stroke(sp, Max(pt(16), road * 1.1f), Max(1.0f, pt(2.5f)), t.accent);
     }
 
     // Warnings.
@@ -1017,6 +1100,7 @@ void panel_edit(Rect* c) {
         g.doc.generator = 0;
         g.doc.seed = 0;
         g.doc.banks.clear();
+        g.doc.crossings.clear();
         after_replace();
     }
 }
@@ -1104,6 +1188,45 @@ void panel_banking(Rect* c) {
     issue_line(c, line, banked ? t.info : t.faint);
 }
 
+// Crossings: pick one (arrows, or click it on the canvas), make it a bridge or a tunnel and choose which
+// road goes over.
+void panel_crossings(Rect* c) {
+    const ui::Theme& t = ui::theme();
+    const TrackShape& s = g.shape;
+    if (!s.valid || !s.crossings.count) return;
+    section_title(c, "Crossings");
+    i32 nc = (i32)s.crossings.count;
+    g.cross_sel = Clamp(g.cross_sel, 0, nc - 1);
+    Rect row = next_row(c, 44);
+    Rect prev = cut_left(&row, pt(44));
+    Rect next = cut_right(&row, pt(44));
+    if (ui::icon_button(ui::make_id("cross_prev"), prev, ui::Icon::Back, true, "Previous crossing"))
+        g.cross_sel = (g.cross_sel + nc - 1) % nc, g.cross_focus = true, g.bank_focus = false;
+    if (ui::icon_button(ui::make_id("cross_next"), next, ui::Icon::Chevron, true, "Next crossing"))
+        g.cross_sel = (g.cross_sel + 1) % nc, g.cross_focus = true, g.bank_focus = false;
+    u32 k = (u32)g.cross_sel;
+    bool tunnel, a_over;
+    crossing_style(k, &tunnel, &a_over);
+    f32 fa, fb;
+    track_crossing_fractions(s, s.crossings[k], &fa, &fb);
+    f32 up = (a_over ? fa : fb) * s.length, down = (a_over ? fb : fa) * s.length;
+    char label[96];
+    snprintf(label, sizeof(label), "Crossing %d of %d", g.cross_sel + 1, nc);
+    ui::text(row, label, font::UI_BOLD, ui::SIZE_BODY, t.ink, ui::Align::Center);
+    const Str kinds[] = {"Bridge", "Tunnel"};
+    i32 kind = tunnel ? 1 : 0;
+    if (ui::chips(ui::make_id("cross_kind"), next_row(c, 46), kinds, 2, &kind)) set_crossing_style(k, kind == 1, a_over);
+    if (ui::button(ui::make_id("cross_swap"), next_row(c, 44), "Swap over / under", ui::ButtonKind::Secondary, true, ui::Icon::Refresh))
+        set_crossing_style(k, tunnel, !a_over);
+    char a[24], b[24];
+    format_length(a, sizeof(a), up);
+    format_length(b, sizeof(b), down);
+    if (tunnel) snprintf(label, sizeof(label), "The road at %s goes over; the one at %s through a tunnel", a, b);
+    else snprintf(label, sizeof(label), "The road at %s goes over on a bridge; the one at %s under it", a, b);
+    issue_line(c, label, t.info);
+    issue_line(c, "Click a crossing to pick it, click again to change it", t.faint);
+}
+
 void panel_generate(Rect* c) {
     const ui::Theme& t = ui::theme();
     section_title(c, "Generate");
@@ -1176,8 +1299,19 @@ void panel_info(Rect* c) {
         issue_line(c, line, t.warn);
     }
     if (cross) {
-        if (cross == 1) snprintf(line, sizeof(line), "1 crossing becomes a bridge");
-        else snprintf(line, sizeof(line), "%u crossings become bridges", cross);
+        u32 tunnels = 0;
+        for (u32 k = 0; k < s.crossings.count; k++) {
+            bool tn, ao;
+            crossing_style(k, &tn, &ao);
+            tunnels += tn ? 1 : 0;
+        }
+        u32 bridges = cross - Min(cross, tunnels);
+        if (!tunnels && bridges == 1) snprintf(line, sizeof(line), "1 crossing: a bridge");
+        else if (!tunnels) snprintf(line, sizeof(line), "%u crossings: bridges", bridges);
+        else if (!bridges && tunnels == 1) snprintf(line, sizeof(line), "1 crossing: a tunnel");
+        else if (!bridges) snprintf(line, sizeof(line), "%u crossings: tunnels", tunnels);
+        else snprintf(line, sizeof(line), "%u crossings: %u bridge%s, %u tunnel%s", cross, bridges, bridges == 1 ? "" : "s", tunnels,
+                      tunnels == 1 ? "" : "s");
         issue_line(c, line, t.info);
     }
     if (!near && !tight && !cross) issue_line(c, "Ready to drive: no problems found", t.good);
@@ -1237,6 +1371,7 @@ f32 panel_contents(Rect c) {
         panel_edit(&a);
         panel_track(&a);
         panel_banking(&a);
+        panel_crossings(&a);
         panel_info(&a);
         panel_generate(&b);
         panel_file(&b);
@@ -1248,6 +1383,7 @@ f32 panel_contents(Rect c) {
     panel_edit(&c);
     panel_track(&c);
     panel_banking(&c);
+    panel_crossings(&c);
     panel_generate(&c);
     panel_info(&c);
     panel_file(&c);

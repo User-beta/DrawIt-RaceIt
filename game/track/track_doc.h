@@ -38,6 +38,20 @@ struct TrackBank {
     f32 half = 0;
 };
 
+// The structure at one crossing of the line with itself, as chosen in the editor. Crossings without an
+// entry are bridges with the default leg on top (the later one in the lap, or what a real circuit's data
+// says). The entry finds its crossing again by the lap fractions of the two passes (the nearest
+// crossing within TRACK_CROSS_MATCH), so it survives small edits of the shape.
+//   at_a, at_b: lap fractions 0..1 (of the A-to-B distance on rally stages) of the two passes, at_a < at_b.
+//   tunnel:     0 = an open bridge carries the upper leg, 1 = the lower leg goes through a tunnel.
+//   over:       which leg goes over: 0 = the default, 1 = the pass at at_a, 2 = the pass at at_b.
+struct TrackCrossChoice {
+    f32 at_a = 0, at_b = 0;
+    u8 tunnel = 0;
+    u8 over = 0;
+};
+constexpr f32 TRACK_CROSS_MATCH = 0.02f;  // |d at_a| + |d at_b| at most this to match a crossing
+
 struct TrackLimits {
     f32 min_length, max_length, default_length;
     f32 min_width, max_width, default_width;
@@ -57,6 +71,7 @@ struct TrackDoc {
     u32 seed = 0;
     u8 terrain = 0;            // TerrainStyle (terrain.h): 0 = rolling hills (seeded by `seed`), 1 = flat
     Array<TrackBank> banks;    // banked corners, sorted by `at` (empty = automatic camber only)
+    Array<TrackCrossChoice> crossings;  // bridge or tunnel per crossing, sorted by at_a (empty = defaults)
 };
 
 inline bool track_closed(const TrackDoc& d) { return d.kind != TrackKind::Rally; }
@@ -69,6 +84,10 @@ bool track_doc_equal(const TrackDoc& a, const TrackDoc& b);  // every field, con
 void track_doc_sanitize(TrackDoc* doc);
 // Only the banks part of track_doc_sanitize (real circuits are longer than a drawn track may be).
 void track_banks_sanitize(Array<TrackBank>* banks);
+// Crossing choices: non-finite entries dropped, fractions wrapped into 0..1 and ordered (at_a < at_b;
+// `over` follows its pass), tunnel 0/1, over 0..2, default entries (bridge, default leg) dropped,
+// sorted by at_a, at most TRACK_MAX_CROSSINGS.
+void track_crossings_sanitize(Array<TrackCrossChoice>* list);
 
 enum class TrackIssueType : u8 {
     TooFewPoints,   // fewer than 3 control points (2 for rally): nothing can be built
@@ -109,6 +128,14 @@ struct TrackShape {
     f32 longest_straight = 0;  // longest run with |curvature| < 1/400 m
 };
 
+// Lap fractions of a crossing's two passes (fa < fb: seg_a comes first).
+void track_crossing_fractions(const TrackShape& shape, const Crossing& c, f32* fa, f32* fb);
+// The document's choice for shape.crossings[k] (index into doc.crossings), or -1 (defaults).
+i32 track_cross_find(const TrackDoc& doc, const TrackShape& shape, u32 k);
+// Sets crossing k's structure (tunnel 0/1, over 0..2 as in TrackCrossChoice); default values remove
+// the entry.
+void track_cross_set(TrackDoc* doc, const TrackShape& shape, u32 k, u8 tunnel, u8 over);
+
 // Builds the shape. Deterministic: the same document always gives bit-identical output.
 bool track_build(const TrackDoc& doc, TrackShape* out);
 // Builds and multiplies the control points by out.scale about out.pivot. Returns false if nothing
@@ -123,18 +150,21 @@ void track_shape_sample(const TrackShape& s, f32 dist, Vec2* pos, Vec2* dir);
 // is too short or too small to be a track.
 bool track_from_stroke(const Vec2* pts, u32 n, TrackKind kind, Array<Vec2>* ctrl);
 // Drive the other way: reverses the control points; closed loops keep ctrl[0] as the start. Banked
-// corners move with their corners (at -> 1 - at).
+// corners move with their corners (at -> 1 - at), crossing choices with their crossings.
 void track_reverse(TrackDoc* doc);
 
 // Files (.drawit, JSON): {"format":"drawit-track","version":1,"name","kind":"circuit|kart|rally",
 // "length","width","smoothing","generator","seed","terrain":"hills|flat" (optional, default hills),
-// "banks":[[at,deg],[at,deg,half],...] (optional, default none), "points":[[x,y],...]}. Numbers use the
+// "banks":[[at,deg],[at,deg,half],...] (optional, default none), "crossings":[[at_a,at_b,"bridge|tunnel",
+// over],...] (optional, default none), "points":[[x,y],...]}. Numbers use the
 // shortest exact text, so save + load gives an equal document.
 void track_to_json(const TrackDoc& doc, StrBuf* out);
 bool track_from_json(Str text, TrackDoc* doc);
 
 // Share codes "DRT1-...". A flat terrain adds one trailing byte (hilly tracks keep the old codes); banked
 // corners add the terrain byte (0 or 1), a count and per corner at (1/10000), deg (1/2) and half (1 m).
+// Crossing choices add the terrain byte, the bank count (may be 0) and banks, then a count and per
+// crossing at_a and at_b (1/10000) and a byte (bit 0 tunnel, bits 1-2 over); old codes stay valid.
 // Values are quantized (length to 1 m, width to 0.1 m, smoothing to 1/100, points to 0.1 m as delta
 // svarints), so a decoded document re-encodes to exactly the same code.
 void track_to_share_code(const TrackDoc& doc, StrBuf* out);

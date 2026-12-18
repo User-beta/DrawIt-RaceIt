@@ -556,6 +556,30 @@ void track_banks_sanitize(Array<TrackBank>* banks) {
         for (u32 j = i; j > 0 && (*banks)[j].at < (*banks)[j - 1].at; j--) Swap((*banks)[j], (*banks)[j - 1]);
 }
 
+// See track_doc.h: finite, wrapped, ordered, no defaults, sorted by at_a.
+void track_crossings_sanitize(Array<TrackCrossChoice>* list) {
+    u32 kept = 0;
+    for (u32 i = 0; i < list->count && kept < TRACK_MAX_CROSSINGS; i++) {
+        TrackCrossChoice c = (*list)[i];
+        if (!isfinite(c.at_a) || !isfinite(c.at_b)) continue;
+        c.at_a = c.at_a - floorf(c.at_a);
+        c.at_b = c.at_b - floorf(c.at_b);
+        if (!(c.at_a >= 0.0f && c.at_a < 1.0f)) c.at_a = 0.0f;
+        if (!(c.at_b >= 0.0f && c.at_b < 1.0f)) c.at_b = 0.0f;
+        c.tunnel = c.tunnel ? 1 : 0;
+        if (c.over > 2) c.over = 0;
+        if (c.at_b < c.at_a) {
+            Swap(c.at_a, c.at_b);
+            if (c.over) c.over = (u8)(3 - c.over);
+        }
+        if (!c.tunnel && !c.over) continue;
+        (*list)[kept++] = c;
+    }
+    list->resize(kept);
+    for (u32 i = 1; i < kept; i++)
+        for (u32 j = i; j > 0 && (*list)[j].at_a < (*list)[j - 1].at_a; j--) Swap((*list)[j], (*list)[j - 1]);
+}
+
 namespace {
 
 i32 quant_coord(f32 v) {
@@ -620,6 +644,7 @@ void track_doc_copy(const TrackDoc& src, TrackDoc* dst) {
     dst->seed = src.seed;
     dst->terrain = src.terrain;
     dst->banks.copy_from(src.banks);
+    dst->crossings.copy_from(src.crossings);
 }
 
 bool track_doc_equal(const TrackDoc& a, const TrackDoc& b) {
@@ -630,6 +655,11 @@ bool track_doc_equal(const TrackDoc& a, const TrackDoc& b) {
     for (u32 i = 0; i < a.banks.count; i++) {
         const TrackBank &x = a.banks[i], &y = b.banks[i];
         if (x.at != y.at || x.deg != y.deg || x.half != y.half) return false;
+    }
+    if (a.crossings.count != b.crossings.count) return false;
+    for (u32 i = 0; i < a.crossings.count; i++) {
+        const TrackCrossChoice &x = a.crossings[i], &y = b.crossings[i];
+        if (x.at_a != y.at_a || x.at_b != y.at_b || x.tunnel != y.tunnel || x.over != y.over) return false;
     }
     for (u32 i = 0; i < a.ctrl.count; i++) {
         if (!(a.ctrl[i] == b.ctrl[i])) return false;
@@ -648,6 +678,7 @@ void track_doc_sanitize(TrackDoc* doc) {
     doc->smoothing = Clamp(doc->smoothing, 0.0f, 1.0f);
     if (doc->terrain > 1) doc->terrain = 0;
     track_banks_sanitize(&doc->banks);
+    track_crossings_sanitize(&doc->crossings);
 
     // Cut the name on a character boundary (never inside a multi-byte sequence).
     if (doc->name.len() > TRACK_NAME_MAX) {
@@ -868,6 +899,80 @@ void track_reverse(TrackDoc* doc) {
     // The same corners, now met at the other end of the lap.
     for (TrackBank& b : doc->banks) b.at = b.at > 0.0f ? 1.0f - b.at : 0.0f;
     track_banks_sanitize(&doc->banks);
+    // The same crossings: each pass is met at the other end of the lap, so the order of the passes flips.
+    for (TrackCrossChoice& c : doc->crossings) {
+        f32 a = c.at_b > 0.0f ? 1.0f - c.at_b : 0.0f, b = c.at_a > 0.0f ? 1.0f - c.at_a : 0.0f;
+        c.at_a = a;
+        c.at_b = b;
+        if (c.over) c.over = (u8)(3 - c.over);
+    }
+    track_crossings_sanitize(&doc->crossings);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Crossing choices
+
+void track_crossing_fractions(const TrackShape& shape, const Crossing& c, f32* fa, f32* fb) {
+    u32 nseg = shape.closed ? shape.pts.count : (shape.pts.count ? shape.pts.count - 1 : 0);
+    *fa = *fb = 0.0f;
+    if (c.seg_a >= nseg || c.seg_b >= nseg || shape.length <= 0.0f) return;
+    *fa = Clamp(crossing_s(shape, c.seg_a, c.t_a) / shape.length, 0.0f, 1.0f);
+    *fb = Clamp(crossing_s(shape, c.seg_b, c.t_b) / shape.length, 0.0f, 1.0f);
+    if (*fb < *fa) Swap(*fa, *fb);
+}
+
+i32 track_cross_find(const TrackDoc& doc, const TrackShape& shape, u32 k) {
+    if (k >= shape.crossings.count || !doc.crossings.count) return -1;
+    f32 fa, fb;
+    track_crossing_fractions(shape, shape.crossings[k], &fa, &fb);
+    auto gap = [&](f32 x, f32 y) {
+        f32 d = fabsf(x - y);
+        return shape.closed ? Min(d, 1.0f - d) : d;
+    };
+    i32 best = -1;
+    f32 best_d = TRACK_CROSS_MATCH;
+    for (u32 i = 0; i < doc.crossings.count; i++) {
+        f32 d = gap(fa, doc.crossings[i].at_a) + gap(fb, doc.crossings[i].at_b);
+        if (d > best_d) continue;
+        // Another crossing of the shape nearer to this entry owns it.
+        bool other = false;
+        for (u32 j = 0; j < shape.crossings.count && !other; j++) {
+            if (j == k) continue;
+            f32 ga, gb;
+            track_crossing_fractions(shape, shape.crossings[j], &ga, &gb);
+            f32 dj = gap(ga, doc.crossings[i].at_a) + gap(gb, doc.crossings[i].at_b);
+            other = dj < d || (dj == d && j < k);
+        }
+        if (other) continue;
+        best = (i32)i;
+        best_d = d;
+    }
+    return best;
+}
+
+void track_cross_set(TrackDoc* doc, const TrackShape& shape, u32 k, u8 tunnel, u8 over) {
+    if (k >= shape.crossings.count) return;
+    // Choices that no crossing of the shape finds any more (the line was edited since) are dropped: left
+    // in, they would change the share code and could later attach to another crossing.
+    Array<u8> used;
+    used.resize(doc->crossings.count);
+    for (u8& u : used) u = 0;
+    for (u32 j = 0; j < shape.crossings.count; j++) {
+        i32 f = track_cross_find(*doc, shape, j);
+        if (f >= 0) used[(u32)f] = 1;
+    }
+    u32 kept = 0;
+    for (u32 i = 0; i < doc->crossings.count; i++)
+        if (used[i]) doc->crossings[kept++] = doc->crossings[i];
+    doc->crossings.resize(kept);
+    i32 e = track_cross_find(*doc, shape, k);
+    if (e >= 0) doc->crossings.remove_ordered((u32)e);
+    TrackCrossChoice c;
+    track_crossing_fractions(shape, shape.crossings[k], &c.at_a, &c.at_b);
+    c.tunnel = tunnel ? 1 : 0;
+    c.over = over <= 2 ? over : 0;
+    if (c.tunnel || c.over) doc->crossings.push(c);
+    track_crossings_sanitize(&doc->crossings);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -901,6 +1006,23 @@ void track_to_json(const TrackDoc& doc, StrBuf* out) {
                 out->append(", ");
                 json::format_number((f64)b.half, out);
             }
+            out->append_char(']');
+        }
+        w.first_in_scope[w.depth] = false;
+        w.end_array();
+    }
+    if (doc.crossings.count) {
+        // Bridge or tunnel per crossing (optional): [at_a, at_b, "bridge" | "tunnel", over], one per line.
+        w.key("crossings");
+        w.begin_array();
+        for (u32 i = 0; i < doc.crossings.count; i++) {
+            const TrackCrossChoice& c = doc.crossings[i];
+            out->append(i ? ",\n    [" : "\n    [");
+            json::format_number((f64)c.at_a, out);
+            out->append(", ");
+            json::format_number((f64)c.at_b, out);
+            out->append(c.tunnel ? ", \"tunnel\", " : ", \"bridge\", ");
+            json::format_number((f64)c.over, out);
             out->append_char(']');
         }
         w.first_in_scope[w.depth] = false;
@@ -969,6 +1091,30 @@ bool track_from_json(Str text, TrackDoc* doc) {
             doc->banks.push(tb);
         }
     }
+    // Optional: bridge or tunnel per crossing.
+    doc->crossings.clear();
+    const json::Value* crossings = json::find(root, "crossings");
+    if (crossings) {
+        if (!crossings->is_array() || crossings->count > 10000) return false;
+        for (const json::Value* c = crossings->first; c; c = c->next) {
+            if (!c->is_array() || c->count != 4) return false;
+            const json::Value* a = c->first;
+            const json::Value* b = a->next;
+            const json::Value* k = b->next;
+            const json::Value* o = k->next;
+            if (a->type != json::Type::Number || b->type != json::Type::Number || k->type != json::Type::String ||
+                o->type != json::Type::Number)
+                return false;
+            if (!str_eq(k->string, "bridge") && !str_eq(k->string, "tunnel")) return false;
+            if (!(o->number >= 0.0 && o->number <= 2.0)) return false;
+            TrackCrossChoice tc;
+            tc.at_a = (f32)a->number;
+            tc.at_b = (f32)b->number;
+            tc.tunnel = str_eq(k->string, "tunnel") ? 1 : 0;
+            tc.over = (u8)o->number;
+            doc->crossings.push(tc);
+        }
+    }
 
     const json::Value* points = json::find(root, "points");
     if (!points || !points->is_array() || points->count > 100000) return false;
@@ -1018,8 +1164,9 @@ void track_to_share_code(const TrackDoc& doc, StrBuf* out) {
     // Banked corners follow it (then it is always written); a bank that rounds to 0 is left out.
     u32 nb = 0;
     for (const TrackBank& b : d.banks) nb += quant_signed((f64)b.deg * 2.0) != 0 ? 1 : 0;
-    if (d.terrain != 0 || nb) w.u8_(d.terrain);
-    if (nb) {
+    u32 nc = d.crossings.count;
+    if (d.terrain != 0 || nb || nc) w.u8_(d.terrain);
+    if (nb || nc) {
         w.varint(nb);
         for (const TrackBank& b : d.banks) {
             i32 deg2 = quant_signed((f64)b.deg * 2.0);
@@ -1027,6 +1174,15 @@ void track_to_share_code(const TrackDoc& doc, StrBuf* out) {
             w.varint(Min(quant_round((f64)b.at * 10000.0), 9999u));
             w.svarint(deg2);
             w.varint(quant_round((f64)b.half));
+        }
+    }
+    if (nc) {
+        // Crossing choices: after the banks (count 0 when there are none).
+        w.varint(nc);
+        for (const TrackCrossChoice& c : d.crossings) {
+            w.varint(Min(quant_round((f64)c.at_a * 10000.0), 9999u));
+            w.varint(Min(quant_round((f64)c.at_b * 10000.0), 9999u));
+            w.u8_((u8)(c.tunnel | (c.over << 1)));
         }
     }
     share_encode(SHARE_PREFIX, raw.data, raw.count, out);
@@ -1068,6 +1224,7 @@ bool track_from_share_code(Str code, TrackDoc* doc) {
     }
     u8 terrain = 0;
     Array<TrackBank> banks;
+    Array<TrackCrossChoice> crossings;
     if (!r.at_end()) {
         terrain = r.u8_();
         if (!r.ok || terrain > 1) return false;
@@ -1075,7 +1232,7 @@ bool track_from_share_code(Str code, TrackDoc* doc) {
             if (terrain != 1) return false;  // a lone default byte never comes from the encoder
         } else {
             u32 nb = r.varint();
-            if (!r.ok || nb == 0 || nb > TRACK_MAX_BANKS) return false;
+            if (!r.ok || nb > TRACK_MAX_BANKS) return false;
             for (u32 i = 0; i < nb; i++) {
                 u32 at = r.varint();
                 i32 deg2 = r.svarint();
@@ -1091,6 +1248,25 @@ bool track_from_share_code(Str code, TrackDoc* doc) {
                 if (i && b.at < banks[i - 1].at) return false;  // the encoder writes them sorted
                 banks.push(b);
             }
+            if (!r.at_end()) {
+                u32 nc = r.varint();
+                if (!r.ok || nc == 0 || nc > TRACK_MAX_CROSSINGS) return false;
+                for (u32 i = 0; i < nc; i++) {
+                    u32 a = r.varint(), b = r.varint();
+                    u8 f = r.u8_();
+                    if (!r.ok || a > 9999 || b > 9999 || b < a || f > 5 || f == 0) return false;
+                    TrackCrossChoice c;
+                    c.at_a = (f32)((f64)a / 10000.0);
+                    c.at_b = (f32)((f64)b / 10000.0);
+                    c.tunnel = f & 1;
+                    c.over = (u8)(f >> 1);
+                    if (c.over > 2) return false;
+                    if (i && c.at_a < crossings[i - 1].at_a) return false;  // the encoder writes them sorted
+                    crossings.push(c);
+                }
+            } else if (nb == 0) {
+                return false;  // a bank count of 0 only comes before crossing choices
+            }
             if (!r.at_end()) return false;
         }
     }
@@ -1104,6 +1280,7 @@ bool track_from_share_code(Str code, TrackDoc* doc) {
     doc->seed = seed;
     doc->terrain = terrain;
     doc->banks = static_cast<Array<TrackBank>&&>(banks);
+    doc->crossings = static_cast<Array<TrackCrossChoice>&&>(crossings);
     doc->ctrl = static_cast<Array<Vec2>&&>(pts);
     return true;
 }

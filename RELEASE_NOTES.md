@@ -1,5 +1,13 @@
 # Release notes
 
+## DrawIt-RaceIt 0.1.7
+
+- Real bridges: where a track crosses itself, the upper road is an open bridge on pillars with railings, not an earth bank. The Nordschleife's Breidscheid and Quiddelbacher Hoehe are open bridges too.
+- Tunnels: a crossing can be a tunnel instead, with portals, walls, a ceiling and lights; it is darker inside and the camera stays under the roof.
+- Monaco's tunnel is now a real tunnel.
+- Editor: a Crossings panel (or click a crossing on the map) chooses bridge or tunnel and which road goes over. Saved in track files and share codes; older tracks load as before.
+- A track can never have a flat crossing.
+
 ## DrawIt-RaceIt 0.1.6
 
 - Keep 60 fps no longer makes the picture blurry for no reason: with VSync on, the game had counted the wait for the screen as work and lowered the 3D resolution all the time. Now it lowers it only when the graphics chip really can't keep up.

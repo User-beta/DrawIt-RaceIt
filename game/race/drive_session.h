@@ -28,6 +28,7 @@ struct DriveTrack {
     // both before drive_track_build; leave detail.valid false for drawn tracks.
     CircuitDetail detail;
     Array<f32> layout_cum;
+    Array<Vec2> tunnels;   // the circuit's own tunnels, metres along the layout line (track_tunnels_apply)
 };
 
 // Circuit -> Formula, Kart -> Kart, Rally -> Rally.

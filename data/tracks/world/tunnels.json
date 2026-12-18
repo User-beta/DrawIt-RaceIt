@@ -1,0 +1,19 @@
+{
+ "format": "drawit-tunnels",
+ "version": 1,
+ "note": "The built-in circuits' own tunnels: the track itself runs through them (walls, ceiling, lights). from_m / to_m: metres along the circuit's layout line (data/tracks/world/<id>.json points) from its start line in the racing direction. Only spans checked by hand are listed; the detail files' other tunnel-tagged parts of circuit ways (Baku 2.3 km, Singapore 1.6 km) are layer tags of whole streets, not tunnels.",
+ "circuits": [
+  {
+   "id": "montecarlo",
+   "layout_length_m": 3318.3,
+   "tunnels": [
+    {
+     "name": "Tunnel (under the Fairmont hotel, Portier to the Nouvelle Chicane)",
+     "from_m": 1552.9,
+     "to_m": 2013.5,
+     "source": "OpenStreetMap: the circuit way's tunnel=yes parts (data/tracks/world/detail/montecarlo.json track_bridges 1552.9-1571.8, 1602.6-1640.3, 1657.9-2013.5), joined into one: the gaps are splits of the mapped way at the hotel's ramps, the covered road runs through"
+    }
+   ]
+  }
+ ]
+}

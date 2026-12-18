@@ -41,6 +41,9 @@ bool track_detail_load(const TrackInfo& t, CircuitDetail* out);
 // Adds the circuit's banked corners from data/tracks/world/banking.json (track_banking.h) to a document
 // built from it (doc->length_m = the layout's length). Returns how many.
 u32 track_banking_apply(const TrackInfo& t, TrackDoc* doc);
+// The circuit's own tunnels from data/tracks/world/tunnels.json (track_structures.h): replaces out with
+// (from, to) metres along its layout line. Returns how many.
+u32 track_tunnels_apply(const TrackInfo& t, Array<Vec2>* out);
 
 // Position and unit direction at distance s along a closed track (wraps around).
 void track_sample(const TrackInfo& t, f32 s, Vec2* pos, Vec2* dir);

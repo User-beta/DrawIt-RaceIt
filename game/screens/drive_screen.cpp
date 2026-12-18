@@ -67,6 +67,9 @@ constexpr f32 CHASE_AHEAD = 9.0f, CHASE_LOOK_UP = 1.5f;
 constexpr f32 CHASE_STRETCH = 0.075f;              // farther at CAM_FOV_SPEED and above
 constexpr f32 CHASE_RATE = 6.5f, CHASE_RATE_V = 0.05f, CHASE_HEIGHT_SHARE = 0.8f;
 constexpr f32 CHASE_MIN_HEIGHT = 1.2f;             // m above the ground under the camera
+constexpr f32 CHASE_CEILING_GAP = 0.7f;            // m under a tunnel's ceiling
+constexpr f32 TUNNEL_AMBIENT = 0.5f;               // ambient light inside a tunnel (share of outside)
+constexpr f32 TUNNEL_ADAPT = 3.0f;                 // 1/s: how fast the light changes at a portal
 constexpr f32 CAM_FOV = 64.0f, CAM_FOV_GAIN = 21.0f, CAM_FOV_EXP = 0.78f, CAM_FOV_RATE = 4.0f;  // degrees
 constexpr f32 CAM_FOV_SPEED = 98.0f;               // m/s
 constexpr f32 SHAKE_FROM = 1.5f, SHAKE_SPEED = 26.0f, SHAKE_MAX = 0.9f, SHAKE_DECAY = 4.0f;
@@ -127,11 +130,13 @@ struct Drive {
     i32 arg_camera = -1;
     i32 arg_handling = -1;
     f32 arg_render_scale = 0;  // --render-scale: a fixed 3D resolution scale (tests)
+    f32 arg_start_s = -1;      // --start-s: the car starts at this lap distance (render tests of a spot)
     // --view level:<k> | struct:<k> | s:<metres>: a fixed camera looking at a crossing of the track with
     // itself, a structure (track_structures.h) or a point of the lap, from --view-yaw / --view-pitch
     // (degrees) and --view-dist (metres); render-test screenshots of the maps. --view xy:<x>,<y> looks at
     // a point of the map (track space, metres; yaw 0 = north). The camera never goes under the ground.
     i32 view_kind = 0;  // 0 none, 1 level crossing, 2 structure, 3 lap distance, 4 map point
+    f32 tunnel_light = 1;  // ambient light factor, 1 outside, TUNNEL_AMBIENT deep in a tunnel
     f32 view_value = 0, view_yaw = 30, view_pitch = 25, view_dist = 60;
     Vec2 view_xy;
 };
@@ -235,6 +240,15 @@ void start_session() {
     Handling h = current_handling();
     if (g.arg_handling >= 0) h = g.arg_handling == 1 ? Handling::FormulaBeta : Handling::Standard;
     drive_session_start(&g.s, &g.track, h, current_assists(), 0);
+    if (g.arg_start_s >= 0.0f) {
+        // Render tests: put the car on the centre line at that lap distance, facing along the road.
+        const TrackWorld& w = g.track.world;
+        Vec3 p, fwd, right;
+        track_frame(w, g.arg_start_s, &p, &fwd, &right);
+        car_reset(&g.s.state, g.s.car, p + Vec3(0, 0.3f, 0), atan2f(fwd.x, fwd.z), g.track.ground);
+        g.s.prev = g.s.state;
+        g.s.pos = track_locate(w, g.s.state.pos, TRACK_NO_HINT);
+    }
     reset_controls();
     if (g.demo) drive_autopilot_setup(&g.ap, g.s);
 }
@@ -614,6 +628,10 @@ render3d::Camera make_camera(const Pose& p, f32 dt) {
     f32 floor_y = ground_pt.y;
     if (g.track.ground.sample && g.track.ground.sample(g.track.ground.user, pos, &gh) && isfinite(gh.height)) floor_y = gh.height;
     pos.y = Max(pos.y, floor_y + CHASE_MIN_HEIGHT);
+    // In a tunnel (and just outside its portals) the camera stays under the ceiling.
+    f32 ceil_y;
+    if (track_world_ceiling(g.track.world, pos, 10.0f, &ceil_y) || track_world_ceiling(g.track.world, ground_pt + Vec3(0, 1, 0), 0.0f, &ceil_y))
+        pos.y = Min(pos.y, Max(ceil_y - CHASE_CEILING_GAP, floor_y + 0.6f));
     Vec3 target = ground_pt + fwd_h * CHASE_AHEAD + Vec3(0, CHASE_LOOK_UP * look.cam_up, 0);
     cam.position = pos;
     cam.forward = target - pos;
@@ -991,6 +1009,7 @@ bool drive_open(const TrackDoc& doc, u32 hash) {
     // A drawn or generated track: generated land (no detail file).
     g.track.detail = CircuitDetail();
     g.track.layout_cum.clear();
+    g.track.tunnels.clear();
     return open_track(doc, hash);
 }
 
@@ -1065,6 +1084,7 @@ bool drive_open_circuit(const TrackInfo& t) {
     track_detail_load(t, &g.track.detail);
     LOG_INFO("Load: detail file read in %.0f ms", (plat::now_seconds() - t0) * 1000.0);
     g.track.layout_cum.copy_from(t.cum);
+    track_tunnels_apply(t, &g.track.tunnels);
     return open_track(doc, hash);
 }
 
@@ -1075,6 +1095,7 @@ void drive_apply_args(const AppArgs& args) {
     }
     if (args.has("--handling")) g.arg_handling = str_eq_nocase(args.value("--handling"), "beta") ? 1 : 0;
     if (args.has("--autopilot")) g.demo = true;
+    if (args.has("--start-s")) g.arg_start_s = (f32)atof(StrBuf(args.value("--start-s")).c_str());
     if (args.has("--render-scale")) g.arg_render_scale = (f32)atof(StrBuf(args.value("--render-scale")).c_str());
     if (args.has("--view")) {
         Str v = args.value("--view");
@@ -1182,6 +1203,17 @@ void screen_drive(Rect area) {
     // Far woods: the terrain's canopy takes over where the instanced trees end.
     scenery_view_canopy((SceneryDensity)Clamp(settings().scenery, 0, 2), &env.canopy_near, &env.canopy_far);
     env.canopy_height = 19.0f;
+    // Inside a tunnel: little ambient light (the tunnel's lamps and walls are lit by their own colours).
+    {
+        f32 c;
+        f32 want = track_world_ceiling(g.track.world, cam.position, 0.0f, &c) ? TUNNEL_AMBIENT : 1.0f;
+        g.tunnel_light = approach_exp(g.tunnel_light, want, TUNNEL_ADAPT, dt);
+        env.ambient_intensity *= g.tunnel_light;
+        // ... and no sun through the roof: shadows are full (the usual soft shadows let 15 % of the sun
+        // through, which lit the tunnel walls facing the sun).
+        f32 deep = saturate((1.0f - g.tunnel_light) / (1.0f - TUNNEL_AMBIENT));
+        env.shadow_strength = lerpf(env.shadow_strength, 1.0f, deep);
+    }
     g.env_time += dt;
     env.time = fmodf(g.env_time, 3600.0f);
     {

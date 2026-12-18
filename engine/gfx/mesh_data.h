@@ -37,6 +37,7 @@ enum class MeshMaterial : u8 {
     Roof /* roof tiles in rows along u */,
     Railbed /* ballast with sleepers across it: u 0..1 across the bed (3.2 m), sleepers along v */,
     Concrete /* cast concrete with faint stains (walls, stands, bridges) */,
+    Lamp /* glowing light fitting, vertex colour only (tunnel lights) */,
     Count
 };
 

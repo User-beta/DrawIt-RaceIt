@@ -41,6 +41,8 @@ void check_terrain_meets_road(const TrackWorld& w, u32* bad_edge, u32* bad_under
         Vec2 r(w.dir[i].y, -w.dir[i].x);
         f32 h_under = terrain_height(w.terrain, w.pts[i]);
         if (h_under > w.height[i] - 0.02f) (*bad_under)++;
+        // Bridge decks span open ground and tunnels are covered: the land does not meet their edges.
+        if (i < w.part.count && w.part[i] != (u8)TrackPart::Ground) continue;
         for (int sd = 0; sd < 2; sd++) {
             const TrackSide& t = w.side[sd][i];
             if (t.limit < t.outer + 8.0f) continue;  // another road right there

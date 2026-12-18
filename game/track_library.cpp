@@ -4,6 +4,7 @@
 #include "../engine/io/json.h"
 #include "../engine/platform.h"
 #include "track/track_banking.h"
+#include "track/track_structures.h"
 
 namespace {
 
@@ -175,6 +176,18 @@ u32 track_banking_apply(const TrackInfo& t, TrackDoc* doc) {
         if (!plat::file_read_text(path.str(), &text)) LOG_WARN("No circuit banking table (%s)", path.c_str());
     }
     return text.len() ? track_banking_from_json(text.str(), t.id.str(), doc->length_m, doc) : 0;
+}
+
+u32 track_tunnels_apply(const TrackInfo& t, Array<Vec2>* out) {
+    static bool read = false;
+    static StrBuf text;
+    if (!read) {
+        read = true;
+        StrBuf path = str_format("%s/tracks/world/tunnels.json", StrBuf(plat::game_data_dir()).c_str());
+        if (!plat::file_read_text(path.str(), &text)) LOG_WARN("No circuit tunnel table (%s)", path.c_str());
+    }
+    out->clear();
+    return text.len() ? track_tunnels_from_json(text.str(), t.id.str(), out) : 0;
 }
 
 void track_sample(const TrackInfo& t, f32 s, Vec2* pos, Vec2* dir) {

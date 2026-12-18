@@ -34,9 +34,19 @@
 // every crossing of the line with itself one road goes over the other with at least
 // TRACK_BRIDGE_CLEARANCE between the road surfaces (the later road, or the one the detail file marks as
 // a bridge, goes up; the other goes down; on drawn and generated tracks no grade in the ramp zones
-// exceeds TRACK_RAMP_GRADE). The lower road passes between concrete abutments under the upper road's
-// deck (track_structures.h); real roads, railways, paths and pit lanes that cross the circuit get
-// overpasses and underpasses there too. Near a crossing the two legs ignore
+// exceeds TRACK_RAMP_GRADE). Each crossing is a bridge (default) or a tunnel (TrackDoc::crossings):
+//   - Bridge: the upper leg crosses on an open deck (TrackPart::Deck) wherever its deck would come near
+//     the lower leg's corridor: the run-off narrows to a barrier at the deck's edge, the land under the
+//     deck stays at the lower level (it is not carved up to the upper road; the deck's footprint is cut
+//     down to the lower road), with abutments at both ends and piers outside the lower corridor.
+//   - Tunnel: the lower leg runs through a tunnel (TrackPart::Tunnel) under the upper leg's corridor:
+//     walls just behind its barriers, a ceiling TRACK_TUNNEL_HEADROOM above the road, lights, portals;
+//     the upper leg keeps its run-off on the ground on top.
+// Real circuits also get their own bridges (the detail file's bridge spans, and wherever the track
+// crosses over a road or railway: structures that are not tagged as tunnels) as decks, valley bridges
+// reaching on while the land stays well below the road, and their own tunnels (TrackLand::tunnels) as
+// tunnels. The structures' meshes are in track_structures.h; real roads, railways, paths and pit lanes
+// that cross the circuit get overpasses and underpasses there too. Near a crossing the two legs ignore
 // each other for the free space, so the upper road keeps its kerbs and barriers (railings) and the lower
 // one its barriers through the underpass. Banking (track_banking.h): the road is a plane across, tilted
 // about the centre line by the point's bank angle (corners: an automatic mild camber, or the document's
@@ -64,6 +74,10 @@ constexpr f32 TRACK_RALLY_BACK = 30.0f;  // road behind A on rally stages
 constexpr f32 TRACK_RALLY_RUNOUT = 60.0f;  // road past B on rally stages
 constexpr f32 TRACK_BRIDGE_CLEARANCE = 7.0f;  // road surface to road surface at a crossing (5.5 m headroom + deck)
 constexpr f32 TRACK_RAMP_GRADE = 0.10f;  // drawn and generated tracks: steepest grade in a crossing's ramp zone
+constexpr f32 TRACK_TUNNEL_HEADROOM = 5.5f;  // road to tunnel ceiling
+constexpr f32 TRACK_DECK_T = 1.2f;       // bridge deck: road surface to the underside
+constexpr f32 TRACK_DECK_RAIL = 0.6f;    // deck barrier this far beyond the kerb's outer edge
+constexpr f32 TRACK_TUNNEL_SIDE = 1.0f;  // tunnel barrier this far beyond the kerb's outer edge
 
 // Layout of one side of the road at one centre-line point. Offsets are distances from the centre
 // line in metres, measured along that side's normal.
@@ -88,12 +102,27 @@ struct TrackWallSeg {
     f32 ya = 0, yb = 0;       // height of the barrier's foot at a and b (world Y)
 };
 
+// Where a point of the line is (TrackWorld::part).
+enum class TrackPart : u8 { Ground = 0, Deck = 1, Tunnel = 2 };
+enum class TrackCrossStyle : u8 { Bridge = 0, Tunnel = 1 };
+
 // A place where the line crosses itself: one leg goes over the other.
 struct TrackLevelCrossing {
     Vec2 pos;                 // track space
     f32 s_over = 0, s_under = 0;  // lap distances of the upper and the lower road
     f32 h_over = 0, h_under = 0;  // road heights there
     f32 reach = 0;            // the ramps reach this far along each leg (metres)
+    TrackCrossStyle style = TrackCrossStyle::Bridge;
+    u8 pad[3] = {0, 0, 0};
+};
+
+// A run of points on a bridge deck or in a tunnel.
+struct TrackSpan {
+    TrackPart part = TrackPart::Deck;
+    u8 own = 0;              // 1 = the circuit's own bridge / tunnel (real data), 0 = at a crossing
+    u16 level = 0;           // 1 + index into TrackWorld::levels (crossings), else 0
+    u32 first = 0, count = 0;  // points first .. first + count - 1 (wrapping on loops)
+    f32 floor = 0;           // crossings' decks: the lower road's level (the land under the deck is cut to it)
 };
 
 // Something that crosses a real circuit on another level (track_structures.h): a road, path,
@@ -114,7 +143,8 @@ struct TrackStructPoint {
 struct TrackStructure {
     TrackStructKind kind = TrackStructKind::Overpass;
     TrackStructWhat what = TrackStructWhat::Road;
-    u8 pad[2] = {0, 0};
+    u8 open = 0;           // underpass under a bridge of the track (open to the sky beside the deck)
+    u8 pad = 0;
     f32 half_w = 3;        // half width of its carriageway / path / track bed
     f32 s = 0;             // lap distance where it crosses the centre line (the first one)
     Vec2 pos;              // and that point (track space)
@@ -162,6 +192,8 @@ struct TrackWorld {
     Array<u16> level_zone; // per point: 1 + index into levels where a crossing's ramps are, else 0
     Array<u8> level_leg;   // per point in a zone: 1 = the upper road, 2 = the lower road
     Array<TrackLevelCrossing> levels;
+    Array<u8> part;        // per point: TrackPart (ground, bridge deck, tunnel)
+    Array<TrackSpan> spans;
     Array<TrackSide> side[2];  // [0] = left, [1] = right of travel
     Array<TrackWallSeg> walls;
 
@@ -205,6 +237,12 @@ f32 track_height_at(const TrackWorld& w, f32 s);
 Ground track_world_ground(TrackWorld* world);
 bool track_world_sample(const TrackWorld& w, Vec3 p, GroundHit* out);
 bool track_world_wall(const TrackWorld& w, Vec3 p, f32 radius, WallHit* out);
+// Ceiling (world Y) over p when p is inside one of the track's tunnels (or within `beyond` metres past
+// a portal), else false. Cameras stay under it.
+bool track_world_ceiling(const TrackWorld& w, Vec3 p, f32 beyond, f32* ceiling);
+inline bool track_in_tunnel(const TrackWorld& w, u32 i) {
+    return i < w.part.count && w.part[i] == (u8)TrackPart::Tunnel;
+}
 
 struct TrackPos {
     f32 s = 0;          // distance along the lap: loops 0..length; rally may be < 0 (behind A) or > length

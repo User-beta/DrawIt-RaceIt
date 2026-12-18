@@ -2,7 +2,18 @@
 // tunnels or bridges. Dont cross eachother").
 //
 // The track over itself (figure-8s, Suzuka) is handled by the heights (track_world.cpp: one leg rises,
-// the other dips, TRACK_BRIDGE_CLEARANCE apart); this module adds its concrete abutments.
+// the other dips, TRACK_BRIDGE_CLEARANCE apart) and by the track's spans (TrackWorld::spans, user
+// 2026-12-16: "Make bridges and tunnels a thing"):
+//   - Bridge (Deck span on the upper leg): an open deck with a visible underside, fascias, railings on
+//     the barriers, abutments with wing walls at both ends and piers (two columns and a cap beam) so no
+//     opening is longer than 40 m; no pier stands in the lower road's corridor. The land under the deck
+//     is cut down to the lower road (square cuts, no embankment in the gap).
+//   - Tunnel (Tunnel span on the lower leg): walls at the barriers, a ceiling TRACK_TUNNEL_HEADROOM above
+//     the road with two strips of lights, a concrete walkway instead of grass, a roof with land over it
+//     and portals at both ends; the upper leg runs over the ground on top.
+// Real circuits also get the track's own bridges (detail file spans, reaching on over valleys and over
+// the real roads and railways that pass under the track: Breidscheid, Quiddelbacher Hoehe) and its own
+// tunnels (data/tracks/world/tunnels.json: Monaco).
 //
 // Real circuits: every road, path, railway and pit lane of the detail file that crosses the centre line
 // becomes a structure along its own line:
@@ -42,6 +53,16 @@ void track_structures_build(TrackWorld* w, const TrackLand* land);
 bool track_corridor_heights(const TrackWorld& w, Vec2 q, f32* lowest, f32* highest);
 // True when q is within margin metres of any leg's corridor (its run-off or barrier, whichever is wider).
 bool track_in_corridor(const TrackWorld& w, Vec2 q, f32 margin);
+
+// Real circuits: the stretches of the lap (internal distances, x0 < x1) that go on a bridge over the open
+// underpasses found by track_structures_build where the track is not on a deck yet (track_world_build
+// lays them out as decks and builds again).
+void track_structures_open_decks(const TrackWorld& w, Array<Vec2>* out);
+
+// The circuit's own tunnels from data/tracks/world/tunnels.json ({"format":"drawit-tunnels","circuits":
+// [{"id","tunnels":[{"from_m","to_m","name","source"}]}]}): (from, to) metres along the circuit's layout
+// line (data/tracks/world/<id>.json) appended to out. Returns how many (0 for circuits not in the table).
+u32 track_tunnels_from_json(Str text, Str id, Array<Vec2>* out);
 
 // Adds the structures' parts to out (Plain concrete, road surfaces, Terrain lids) and the abutments of
 // the track's own crossings.

@@ -86,6 +86,7 @@ const MaterialLook LOOKS[(int)MeshMaterial::Count] = {
     {0.04f, 10.0f, 0.00f, 0.00f},                                    // Roof
     {0.03f, 10.0f, 0.00f, 0.00f},                                    // Railbed
     {0.04f, 12.0f, 0.00f, 0.00f},                                    // Concrete
+    {0.10f, 20.0f, 0.00f, 0.00f, 0.0f, 0.0f, 2.2f, 0.0f},             // Lamp: glows
 };
 
 bool see_through(MeshMaterial m) { return LOOKS[(int)m].opacity < 1.0f; }
@@ -101,6 +102,7 @@ bool casts_shadow(MeshMaterial m) {
         case MeshMaterial::Dirt:
         case MeshMaterial::Line:
         case MeshMaterial::Terrain:
+        case MeshMaterial::Lamp:
         case MeshMaterial::Railbed: return false;
         default: return true;
     }

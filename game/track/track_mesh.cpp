@@ -138,6 +138,11 @@ template <class Fn> void strip(MeshPart* part, const TrackWorld& w, Fn&& fn) {
     }
 }
 
+// In a tunnel the road and run-off get little ambient light (vertex alpha).
+u32 shade(const TrackWorld& w, u32 i, u32 color) {
+    return track_in_tunnel(w, i) ? (color & 0x00FFFFFFu) | 0x48000000u : color;
+}
+
 f32 road_edge(const TrackWorld& w, u32 i, int side) {
     return Min(w.half_width, w.side[side][i].fold - 0.02f);
 }
@@ -149,6 +154,7 @@ void build_road(const TrackWorld& w, MeshPart* part) {
         a->pos = side_pos(w, i, 0, el, y + track_bank_rise(w, i, 0, el));
         b->pos = side_pos(w, i, 1, er, y + track_bank_rise(w, i, 1, er));
         a->normal = b->normal = road_normal(w, i);
+        a->color = b->color = shade(w, i, WHITE);
         a->u = -el / ROAD_TEX_M;
         b->u = er / ROAD_TEX_M;
         a->v = b->v = s / ROAD_TEX_M;
@@ -301,7 +307,7 @@ void build_grass(const TrackWorld& w, MeshPart* part) {
             a->pos = side_pos(w, i, sd, hw - 0.3f, w.height[i] + track_bank_rise(w, i, sd, hw - 0.3f) + GRASS_Y);
             b->pos = side_pos(w, i, sd, e1, h1 + GRASS_Y);
             a->normal = b->normal = road_normal(w, i);
-            a->color = b->color = tint;
+            a->color = b->color = shade(w, i, tint);
             planar_uv(a);
             planar_uv(b);
             return true;
@@ -313,7 +319,7 @@ void build_grass(const TrackWorld& w, MeshPart* part) {
             a->pos = side_pos(w, i, sd, ka, h0 + GRASS_Y);
             b->pos = side_pos(w, i, sd, t.outer, t.edge_h + GRASS_Y);
             a->normal = b->normal = strip_normal(w, i, sd, ka, h0, t.outer, t.edge_h);
-            a->color = b->color = tint;
+            a->color = b->color = shade(w, i, tint);
             planar_uv(a);
             planar_uv(b);
             return true;
@@ -335,44 +341,6 @@ void build_gravel(const TrackWorld& w, MeshPart* part) {
             return true;
         });
     }
-}
-
-// Where the upper road of a crossing spans an underpass (it is well above the ground under it), a
-// concrete deck: its underside and both sides, so the road is not a sheet in the air.
-constexpr f32 DECK_T = 1.1f;
-constexpr u32 DECK_COLOR = rgba(178, 176, 170);
-bool deck_at(const TrackWorld& w, u32 i) {
-    if (!w.level_leg.count || w.level_leg[i] != 1) return false;
-    return w.height[i] - terrain_height(w.terrain, w.pts[i]) > 2.0f;
-}
-
-void build_decks(const TrackWorld& w, MeshPart* part) {
-    // Underside (facing down) and both sides.
-    u32 segs = w.segment_count();
-    const Vec3 DOWN(0, -1, 0);
-    for (u32 k = 0; k < segs; k++) {
-        u32 i0 = k, i1 = next_pt(w, k);
-        if (!deck_at(w, i0) || !deck_at(w, i1)) continue;
-        Vec3 l0 = side_pos(w, i0, 0, w.side[0][i0].outer, w.height[i0] - DECK_T);
-        Vec3 r0 = side_pos(w, i0, 1, w.side[1][i0].outer, w.height[i0] - DECK_T);
-        Vec3 l1 = side_pos(w, i1, 0, w.side[0][i1].outer, w.height[i1] - DECK_T);
-        Vec3 r1 = side_pos(w, i1, 1, w.side[1][i1].outer, w.height[i1] - DECK_T);
-        u32 a0 = add_vert(part, l0, DOWN, 0, 0, DECK_COLOR), b0 = add_vert(part, r0, DOWN, 1, 0, DECK_COLOR);
-        u32 a1 = add_vert(part, l1, DOWN, 0, 1, DECK_COLOR), b1 = add_vert(part, r1, DOWN, 1, 1, DECK_COLOR);
-        quad_facing(part, a0, b0, a1, b1, DOWN);
-    }
-    for (int sd = 0; sd < 2; sd++)
-        for (u32 k = 0; k < segs; k++) {
-            u32 i0 = k, i1 = next_pt(w, k);
-            if (!deck_at(w, i0) || !deck_at(w, i1)) continue;
-            Vec3 out = side_dir(w, i0, sd);
-            f32 e0 = w.side[sd][i0].outer, e1 = w.side[sd][i1].outer;
-            Vec3 t0 = side_pos(w, i0, sd, e0, w.side[sd][i0].edge_h + GRASS_Y), t1 = side_pos(w, i1, sd, e1, w.side[sd][i1].edge_h + GRASS_Y);
-            Vec3 b0 = side_pos(w, i0, sd, e0, w.height[i0] - DECK_T), b1 = side_pos(w, i1, sd, e1, w.height[i1] - DECK_T);
-            u32 a0 = add_vert(part, t0, out, 0, 0, DECK_COLOR), a1 = add_vert(part, t1, out, 1, 0, DECK_COLOR);
-            u32 c0 = add_vert(part, b0, out, 0, 1, DECK_COLOR), c1 = add_vert(part, b1, out, 1, 1, DECK_COLOR);
-            quad_facing(part, a0, c0, a1, c1, out);
-        }
 }
 
 // Barriers: a box per segment (track face, top, back face; end caps where a run starts or stops).
@@ -441,9 +409,6 @@ void track_mesh_build(const TrackWorld& w, MeshData* out) {
     out->part(MeshMaterial::Grass);
     if (any_gravel) out->part(MeshMaterial::Gravel);
     out->part(MeshMaterial::Barrier);
-    bool any_deck = false;
-    for (u32 i = 0; i < w.pts.count && !any_deck; i++) any_deck = deck_at(w, i);
-    if (any_deck) out->part(MeshMaterial::Plain);
 
     build_road(w, out->part(road));
     MeshPart* lines = out->part(MeshMaterial::Line);
@@ -454,6 +419,5 @@ void track_mesh_build(const TrackWorld& w, MeshData* out) {
     build_grass(w, out->part(MeshMaterial::Grass));
     if (any_gravel) build_gravel(w, out->part(MeshMaterial::Gravel));
     build_barriers(w, out->part(MeshMaterial::Barrier));
-    if (any_deck) build_decks(w, out->part(MeshMaterial::Plain));
     track_structures_mesh(w, out);
 }

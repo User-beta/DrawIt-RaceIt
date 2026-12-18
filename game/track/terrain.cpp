@@ -855,10 +855,10 @@ constexpr u32 SAME_LEG_PTS = 40;
 
 }  // namespace
 
-void terrain_build_track(TrackWorld* wp, const TrackLand* land) {
+void terrain_build_track(TrackWorld* wp, const TrackLand* land, bool land_use) {
     TrackWorld& w = *wp;
     TrackTerrain& t = w.terrain;
-    if (t.mode == TerrainMode::Real && land && land->detail) {
+    if (land_use && t.mode == TerrainMode::Real && land && land->detail) {
         build_land_raster(&t, *land->detail);
         build_coarse_land(w, land->detail);
     }
@@ -912,6 +912,10 @@ void terrain_build_track(TrackWorld* wp, const TrackLand* land) {
         *y0 = Max(0, (i32)floorf((p.y - r - t.carve_origin.y) / cell) / T);
         *y1 = Min(t.tiles_h - 1, (i32)floorf((p.y + r - t.carve_origin.y) / cell) / T);
     };
+    // Points on a bridge deck (track_world.h).
+    Array<u8> deck;
+    deck.resize(n);
+    for (u32 i = 0; i < n; i++) deck[i] = i < w.part.count && w.part[i] == (u8)TrackPart::Deck ? 1 : 0;
     const u32 stride = 2;
     for (int pass = 0; pass < 2; pass++) {
         if (pass == 1) {
@@ -964,6 +968,8 @@ void terrain_build_track(TrackWorld* wp, const TrackLand* land) {
                             if (w.closed) k = (k + (i32)n) % (i32)n;
                             else if (k < 0 || k + 1 >= (i32)n) continue;
                             u32 ka = (u32)k, kb = (u32)(k + 1) % n;
+                            // Bridge decks span open ground: the land under them is not raised to the road.
+                            if (deck[ka] || deck[kb]) continue;
                             Vec2 ab = w.pts[kb] - w.pts[ka];
                             f32 l2 = length_sq(ab);
                             f32 tt = l2 > 1e-8f ? saturate(dot(q - w.pts[ka], ab) / l2) : 0.0f;
@@ -977,6 +983,7 @@ void terrain_build_track(TrackWorld* wp, const TrackLand* land) {
                                 foot = f;
                             }
                         }
+                        if (best >= 1e29f) continue;
                         f32 d = sqrtf(best);
                         int sd = dot(q - foot, rt) >= 0.0f ? 1 : 0;
                         TrackSide side = w.side[sd][sa];
@@ -1052,7 +1059,9 @@ void terrain_apply_cuts(TrackTerrain* t, const TerrainCut* cuts, u32 count, bool
         for (i32 y = y0; y <= y1; y++)
             for (i32 x = x0; x <= x1; x++) {
                 Vec2 q = t->carve_origin + Vec2((f32)x, (f32)y) * cell;
-                f32 tt = l2 > 1e-8f ? saturate(dot(q - k.a, ab) / l2) : 0.0f;
+                f32 raw = l2 > 1e-8f ? dot(q - k.a, ab) / l2 : 0.0f;
+                if (k.square && (raw < 0.0f || raw > 1.0f)) continue;
+                f32 tt = saturate(raw);
                 if (length_sq(q - (k.a + ab * tt)) > k.half * k.half) continue;
                 if (keep && keep(user, q)) continue;
                 i32 tx = x / T, ty = y / T;

@@ -5,6 +5,7 @@
 #include "../game/track/circuit_detail.h"
 #include "../game/track/track_banking.h"
 #include "../game/track/track_doc.h"
+#include "../game/track/track_structures.h"
 
 #include <stdio.h>
 
@@ -17,6 +18,15 @@ inline bool test_read_file(const char* path, StrBuf* out) {
     while ((n = fread(buf, 1, sizeof(buf), f)) > 0) out->append(Str(buf, n));
     fclose(f);
     return true;
+}
+
+// The circuit's own tunnels (data/tracks/world/tunnels.json), metres along its layout line.
+inline u32 test_load_tunnels(const char* id, Array<Vec2>* out) {
+    out->clear();
+    StrBuf text;
+    StrBuf path = str_format("%s/data/tracks/world/tunnels.json", DRAWIT_SOURCE_DIR);
+    if (!test_read_file(path.c_str(), &text)) return 0;
+    return track_tunnels_from_json(text.str(), Str(id), out);
 }
 
 // A built-in circuit as the game drives it (game/screens/drive_screen.cpp drive_circuit_doc): the

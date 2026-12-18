@@ -530,6 +530,7 @@ i32 default_size(MeshMaterial m) {
         case MeshMaterial::CarChrome: return 32;
         case MeshMaterial::Terrain:  // unused: the renderer binds the ground textures instead
         case MeshMaterial::Plain:
+        case MeshMaterial::Lamp:
         case MeshMaterial::Count: break;
     }
     return 8;
@@ -562,6 +563,7 @@ f32 metres_per_repeat(MeshMaterial m) {
         case MeshMaterial::CarDecal:
         case MeshMaterial::Terrain:
         case MeshMaterial::Plain:
+        case MeshMaterial::Lamp:
         case MeshMaterial::Count: break;
     }
     return 1.0f;
@@ -606,6 +608,7 @@ void generate(MeshMaterial m, i32 size, Image* out) {
                 case MeshMaterial::Railbed: c = railbed(x, y, u, v); break;
                 case MeshMaterial::Concrete: c = concrete(x, y, u, v); break;
                 case MeshMaterial::Plain:
+                case MeshMaterial::Lamp:
                 case MeshMaterial::Terrain:
                 case MeshMaterial::CarDecal:
                 case MeshMaterial::Count: break;

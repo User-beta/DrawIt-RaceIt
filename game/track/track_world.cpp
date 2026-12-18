@@ -512,10 +512,12 @@ void compute_heights(TrackWorld* wp, const TrackDoc& doc, const TrackShape& shap
     // use 60 % of the zone's limit, the rest is left for the land's own slope.
     f32 ramp_per_m = PI * 0.5f / (0.6f * Min(zone_grade, 0.12f));
     f32 max_ramp = Max(30.0f, (TRACK_BRIDGE_CLEARANCE * 0.5f + 0.5f) * ramp_per_m);
-    for (const Crossing& c : shape.crossings) {
+    for (u32 ci = 0; ci < shape.crossings.count; ci++) {
+        const Crossing& c = shape.crossings[ci];
         if (c.seg_a >= nseg || c.seg_b >= nseg) continue;
         f32 sa = shape.cum[c.seg_a] + c.t_a * (shape.cum[c.seg_a + 1] - shape.cum[c.seg_a]);
         f32 sb = shape.cum[c.seg_b] + c.t_b * (shape.cum[c.seg_b + 1] - shape.cum[c.seg_b]);
+        if (sb < sa) Swap(sa, sb);
         bool a_over = false;
         if (from_file) {
             f32 L = land->layout_cum[land->layout_count];
@@ -523,11 +525,20 @@ void compute_heights(TrackWorld* wp, const TrackDoc& doc, const TrackShape& shap
             a_over = (in_detail_span(*d, la, L, "bridge") && !in_detail_span(*d, lb, L, "bridge")) ||
                      (in_detail_span(*d, lb, L, "tunnel") && !in_detail_span(*d, la, L, "tunnel"));
         }
+        // The editor's choice (TrackDoc::crossings): bridge or tunnel, and which leg goes over.
+        TrackCrossStyle style = TrackCrossStyle::Bridge;
+        i32 e = track_cross_find(doc, shape, ci);
+        if (e >= 0) {
+            const TrackCrossChoice& ch = doc.crossings[(u32)e];
+            if (ch.over) a_over = ch.over == 1;
+            if (ch.tunnel) style = TrackCrossStyle::Tunnel;
+        }
         TrackLevelCrossing& lc = w.levels.push();
         lc.pos = c.pos;
         lc.s_over = a_over ? sa : sb;
         lc.s_under = a_over ? sb : sa;
         lc.reach = plateau + max_ramp;
+        lc.style = style;
     }
     // Ramp zones first: their segments get the stricter limit.
     for (u32 k = 0; k < w.levels.count; k++) {
@@ -577,6 +588,204 @@ void compute_heights(TrackWorld* wp, const TrackDoc& doc, const TrackShape& shap
     (void)doc;
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Bridges and tunnels of the track itself (track_world.h)
+
+constexpr f32 SPAN_MARGIN_M = 1.5f;       // decks / tunnels reach this far past the other leg's corridor
+constexpr f32 TUNNEL_OUTER_EXTRA = 6.0f;  // a tunnel's run-off strip goes on this far behind its wall, so the
+                                          // land's slope (4 m carve samples) stays outside the tunnel
+constexpr f32 VALLEY_DROP_M = 4.5f;       // real bridges reach on while the land is this far below the road
+constexpr f32 VALLEY_MAX_M = 160.0f;      // ... for at most this far each way
+constexpr f32 OWN_BRIDGE_MAX_M = 400.0f;  // longer bridge spans of a detail file are not bridges
+
+f32 point_seg_dist2(Vec2 p, Vec2 a, Vec2 b) {
+    Vec2 ab = b - a;
+    f32 l2 = length_sq(ab);
+    f32 t = l2 > 1e-12f ? saturate(dot(p - a, ab) / l2) : 0.0f;
+    return length_sq(p - (a + ab * t));
+}
+
+f32 seg_seg_dist(Vec2 a0, Vec2 a1, Vec2 b0, Vec2 b1) {
+    Vec2 r = a1 - a0, q = b1 - b0;
+    f32 den = r.x * q.y - r.y * q.x;
+    if (fabsf(den) > 1e-9f) {
+        Vec2 d = b0 - a0;
+        f32 t = (d.x * q.y - d.y * q.x) / den, u = (d.x * r.y - d.y * r.x) / den;
+        if (t >= 0.0f && t <= 1.0f && u >= 0.0f && u <= 1.0f) return 0.0f;
+    }
+    f32 m = Min(Min(point_seg_dist2(a0, b0, b1), point_seg_dist2(a1, b0, b1)), Min(point_seg_dist2(b0, a0, a1), point_seg_dist2(b1, a0, a1)));
+    return sqrtf(m);
+}
+
+// Point i + off, wrapping on loops; false past the ends of an open line.
+bool offset_pt(const TrackWorld& w, u32 i, i32 off, u32* out) {
+    i64 n = (i64)w.pts.count, j = (i64)i + off;
+    if (w.closed) j = ((j % n) + n) % n;
+    else if (j < 0 || j >= n) return false;
+    *out = (u32)j;
+    return true;
+}
+
+f32 deck_half(const TrackWorld& w) { return w.half_width + TRACK_KERB_W + TRACK_DECK_RAIL + TRACK_WALL_T + 0.5f; }
+f32 tunnel_half(const TrackWorld& w) { return w.half_width + TRACK_KERB_W + TRACK_TUNNEL_SIDE + TRACK_WALL_T; }
+
+// The points of a crossing's deck (bridge: on the upper leg) or tunnel (on the lower leg): those whose
+// deck / tunnel cross-section comes within SPAN_MARGIN_M of the other leg's corridor (its widest wanted
+// run-off and barrier), and everything between them.
+void crossing_span(TrackWorld* wp, u32 k, const Array<f32>* runoff) {
+    TrackWorld& w = *wp;
+    const TrackLevelCrossing& lc = w.levels[k];
+    bool bridge = lc.style == TrackCrossStyle::Bridge;
+    u8 leg = bridge ? 1 : 2, other_leg = bridge ? 2 : 1;
+    f32 half = bridge ? deck_half(w) : tunnel_half(w) + 0.4f;
+    u16 zone = (u16)(k + 1);
+    Array<u32> other;
+    for (u32 j = 0; j < w.pts.count; j++)
+        if (w.level_zone[j] == zone && w.level_leg[j] == other_leg) other.push(j);
+    f32 xc = (bridge ? lc.s_over : lc.s_under) + w.s0;
+    u32 c = ~0u;
+    f32 best = BIG;
+    for (u32 i = 0; i < w.pts.count; i++) {
+        if (w.level_zone[i] != zone || w.level_leg[i] != leg) continue;
+        f32 d = along_dist(w, w.cum[i], xc);
+        if (d < best) {
+            best = d;
+            c = i;
+        }
+    }
+    if (c == ~0u || !other.count) return;
+    auto in_span = [&](u32 i) {
+        Vec2 nrm = right_of(w.dir[i]) * half;
+        Vec2 a = w.pts[i] - nrm, b = w.pts[i] + nrm;
+        for (u32 j : other) {
+            u32 j2 = next_pt(w, j);
+            if (w.level_zone[j2] != zone || w.level_leg[j2] != other_leg) j2 = j;
+            f32 keep = w.half_width + Max(runoff[0][j], runoff[1][j]) + TRACK_WALL_T + 0.5f + SPAN_MARGIN_M;
+            if (seg_seg_dist(a, b, w.pts[j], w.pts[j2]) < keep) return true;
+        }
+        return false;
+    };
+    i32 lo = 0, hi = 0;
+    for (int dir = -1; dir <= 1; dir += 2)
+        for (i32 off = 1;; off++) {
+            u32 i;
+            if (!offset_pt(w, c, off * dir, &i) || w.level_zone[i] != zone || w.level_leg[i] != leg) break;
+            if (in_span(i)) {
+                if (dir < 0) lo = -off;
+                else hi = off;
+            }
+        }
+    TrackSpan sp;
+    sp.part = bridge ? TrackPart::Deck : TrackPart::Tunnel;
+    sp.level = zone;
+    u32 first;
+    offset_pt(w, c, lo, &first);
+    sp.first = first;
+    sp.count = (u32)(hi - lo + 1);
+    sp.floor = lc.h_under - 0.15f;
+    for (u32 m = 0; m < sp.count; m++) {
+        u32 i;
+        if (offset_pt(w, sp.first, (i32)m, &i)) w.part[i] = (u8)sp.part;
+    }
+    w.spans.push(sp);
+}
+
+// Marks the points between internal distances x0 and x1 (x1 >= x0; on loops it may pass the lap end).
+void mark_range(const TrackWorld& w, Array<u8>* mark, f32 x0, f32 x1, TrackPart part) {
+    for (u32 i = 0; i < w.pts.count; i++) {
+        f32 x = w.cum[i];
+        bool in = x >= x0 && x <= x1;
+        if (w.closed && !in) in = (x + w.length >= x0 && x + w.length <= x1) || (x - w.length >= x0 && x - w.length <= x1);
+        if (in) (*mark)[i] = (u8)part;
+    }
+}
+
+// The circuit's own bridges (the detail file's bridge spans, the decks over open underpasses in
+// extra_decks, both reaching on over valleys) and tunnels (TrackLand::tunnels), where the points are not
+// part of a crossing's span already.
+void own_spans(TrackWorld* wp, const TrackLand* land, const Array<Vec2>& extra_decks) {
+    TrackWorld& w = *wp;
+    u32 n = w.pts.count;
+    Array<u8> mark;
+    mark.resize(n);
+    for (u32 i = 0; i < n; i++) mark[i] = 0;
+    bool any = false;
+    f32 L = land && land->layout_cum && land->layout_count >= 3 ? land->layout_cum[land->layout_count] : 0.0f;
+    auto to_x = [&](f32 ls) { return (L > 0.0f ? ls / L * w.length : ls) + w.s0; };
+    if (land && land->detail && L > 0.0f) {
+        u16 t = circuit_detail_find_type(*land->detail, Str("bridge"));
+        for (const DetailSpan& sp : land->detail->track_bridges) {
+            if (!t || sp.type != t || sp.s1 - sp.s0 > OWN_BRIDGE_MAX_M || sp.s1 <= sp.s0) continue;
+            mark_range(w, &mark, to_x(sp.s0), to_x(sp.s1), TrackPart::Deck);
+            any = true;
+        }
+    }
+    for (Vec2 r : extra_decks) {
+        mark_range(w, &mark, r.x, r.y, TrackPart::Deck);
+        any = true;
+    }
+    if (any) {
+        // Valley bridges: a deck reaches on while the land stays well below the road.
+        Array<u8> grown;
+        grown.copy_from(mark);
+        for (u32 i = 0; i < n; i++) {
+            if (mark[i] != (u8)TrackPart::Deck) continue;
+            for (int dir = -1; dir <= 1; dir += 2) {
+                u32 nb;
+                if (!offset_pt(w, i, dir, &nb) || mark[nb] == (u8)TrackPart::Deck) continue;  // inside the run
+                for (i32 off = 1;; off++) {
+                    u32 j;
+                    if (!offset_pt(w, i, off * dir, &j) || along_dist(w, w.cum[i], w.cum[j]) > VALLEY_MAX_M) break;
+                    if (terrain_base_height(w.terrain, w.pts[j]) > w.height[j] - VALLEY_DROP_M) break;
+                    grown[j] = (u8)TrackPart::Deck;
+                }
+            }
+        }
+        mark = static_cast<Array<u8>&&>(grown);
+    }
+    if (land && L > 0.0f)
+        for (u32 k = 0; k < land->tunnel_count; k++) {
+            Vec2 r = land->tunnels[k];
+            if (r.y > r.x) mark_range(w, &mark, to_x(r.x), to_x(r.y), TrackPart::Tunnel);
+        }
+    // Runs of equal marks on points still on the ground become spans.
+    for (u32 i = 0; i < n; i++)
+        if (w.part[i] != (u8)TrackPart::Ground) mark[i] = 0;
+    u32 start = 0;
+    if (w.closed) {
+        while (start < n && mark[start]) start++;
+        if (start == n) return;
+    }
+    for (u32 m = 0; m < n;) {
+        u32 i = (start + m) % n;
+        if (!mark[i]) {
+            m++;
+            continue;
+        }
+        TrackSpan sp;
+        sp.part = (TrackPart)mark[i];
+        sp.own = 1;
+        sp.first = i;
+        while (m < n && mark[(start + m) % n] == (u8)sp.part) {
+            w.part[(start + m) % n] = (u8)sp.part;
+            sp.count++;
+            m++;
+        }
+        if (!w.closed && sp.count < 2) continue;
+        w.spans.push(sp);
+    }
+}
+
+void find_spans(TrackWorld* wp, const Array<f32>* runoff, const TrackLand* land, const Array<Vec2>& extra_decks) {
+    TrackWorld& w = *wp;
+    w.part.resize(w.pts.count);
+    for (u8& p : w.part) p = (u8)TrackPart::Ground;
+    w.spans.clear();
+    for (u32 k = 0; k < w.levels.count; k++) crossing_span(&w, k, runoff);
+    own_spans(&w, land, extra_decks);
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------
@@ -598,6 +807,8 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
     w.level_zone.clear();
     w.level_leg.clear();
     w.levels.clear();
+    w.part.clear();
+    w.spans.clear();
     w.length = 0;
 
     u32 sn = shape.pts.count;
@@ -715,6 +926,10 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
     }
     for (int sd = 0; sd < 2; sd++) ramp_filter(w, &runoff[sd], RUNOFF_RAMP, true);
 
+    // 3b. Bridges and tunnels of the track itself: crossings' decks and tunnels, a real circuit's own.
+    Array<Vec2> extra_decks;
+    find_spans(&w, runoff, land, extra_decks);
+
     // 4. Vertex grid and free space.
     f32 cap = hw + max_runoff + LIMIT_EXTRA_M;
     w.min = w.max = w.pts[0];
@@ -734,7 +949,12 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
     Array<u32> limit_by[2];
     compute_limits(&w, cap, limit_by);
 
-    // 5. Barriers: wanted distance, cut back to the half-way line, dropped where too close.
+    // Steps 5 to 9 run again on real circuits when the structures found in 9 put the track on more
+    // bridges (it crosses over roads and railways that are not in tunnels): their decks narrow the layout.
+    for (int pass = 0;; pass++) {
+    w.walls.clear();
+    // 5. Barriers: wanted distance, cut back to the half-way line, dropped where too close; on bridge
+    // decks and in tunnels close to the road (the deck's railing, the tunnel's wall).
     // Points without a barrier do not limit their neighbours (BIG) and stay without one.
     Array<f32> wall[2];
     for (int sd = 0; sd < 2; sd++) {
@@ -743,6 +963,8 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
         valid.resize(n);
         for (u32 i = 0; i < n; i++) {
             f32 want = Min(hw + runoff[sd][i], w.side[sd][i].limit - WALL_GAP_M);
+            if (w.part[i] == (u8)TrackPart::Deck) want = Min(want, hw + TRACK_KERB_W + TRACK_DECK_RAIL);
+            else if (w.part[i] == (u8)TrackPart::Tunnel) want = Min(want, hw + TRACK_KERB_W + TRACK_TUNNEL_SIDE);
             valid[i] = want >= hw + WALL_MIN_M ? 1 : 0;
             wall[sd][i] = valid[i] ? want : BIG;
         }
@@ -759,7 +981,8 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
             TrackSide& t = w.side[sd][i];
             t.runoff = hw + runoff[sd][i];
             t.wall = wall[sd][i] < BIG ? wall[sd][i] : 0.0f;
-            f32 outer = Min(t.limit - 0.05f, t.wall > 0.0f ? t.wall + TRACK_WALL_T + 0.5f : t.runoff);
+            f32 behind = w.part[i] == (u8)TrackPart::Tunnel ? TUNNEL_OUTER_EXTRA : 0.5f;
+            f32 outer = Min(t.limit - 0.05f, t.wall > 0.0f ? t.wall + TRACK_WALL_T + behind : t.runoff);
             t.outer = Max(outer, hw);
             t.kerb = kerb[sd][i] && t.limit >= hw + TRACK_KERB_W + 0.1f ? 1 : 0;
             t.gravel = gravel[sd][i] && t.outer >= w.gravel_from + 1.0f ? 1 : 0;
@@ -863,8 +1086,19 @@ bool track_world_build(const TrackDoc& doc, const TrackShape& shape, TrackWorld*
 
     // 9. The terrain's carve around the road and its land use; then the overpasses and underpasses of
     // the real roads, paths, railways and pit lanes that cross the circuit (they cut their trenches).
-    terrain_build_track(&w, land);
+    terrain_build_track(&w, land, pass == 0);
     track_structures_build(&w, land);
+    if (pass == 0 && land) {
+        // Decks over the roads and railways the circuit crosses (open underpasses), as long as the road is
+        // deep: the circuit crosses them on a bridge with the land falling away under it.
+        track_structures_open_decks(w, &extra_decks);
+        if (extra_decks.count) {
+            find_spans(&w, runoff, land, extra_decks);
+            continue;
+        }
+    }
+    break;
+    }
     return true;
 }
 
@@ -1109,6 +1343,36 @@ bool track_world_wall(const TrackWorld& w, Vec3 p, f32 radius, WallHit* out) {
     return true;
 }
 
+bool track_world_ceiling(const TrackWorld& w, Vec3 p, f32 beyond, f32* ceiling) {
+    if (!w.spans.count || w.part.count != w.pts.count) return false;
+    bool tunnels = false;
+    for (const TrackSpan& sp : w.spans) tunnels = tunnels || sp.part == TrackPart::Tunnel;
+    if (!tunnels) return false;
+    Vec2 q = world_to_track(p);
+    f32 half = w.half_width + TRACK_KERB_W + TRACK_TUNNEL_SIDE + TRACK_WALL_T + 0.5f;
+    SegHit hits[MAX_HITS];
+    u32 nh = gather_hits(w, q, half, hits);
+    i32 reach = (i32)ceilf(Max(beyond, 0.0f) / TRACK_SPACING_M);
+    bool found = false;
+    f32 best = BIG;
+    for (u32 k = 0; k < nh; k++) {
+        u32 a = hits[k].seg, b = next_pt(w, a);
+        bool in = track_in_tunnel(w, a) || track_in_tunnel(w, b);
+        for (i32 off = 1; off <= reach && !in; off++) {
+            u32 j;
+            in = (offset_pt(w, a, -off, &j) && track_in_tunnel(w, j)) || (offset_pt(w, b, off, &j) && track_in_tunnel(w, j));
+        }
+        if (!in) continue;
+        f32 hc = lerpf(w.height[a], w.height[b], hits[k].t);
+        f32 top = hc + TRACK_TUNNEL_HEADROOM;
+        if (p.y < hc - 1.5f || p.y > top + 1.5f) continue;
+        best = Min(best, top);
+        found = true;
+    }
+    if (found) *ceiling = best;
+    return found;
+}
+
 Ground track_world_ground(TrackWorld* world) {
     Ground g;
     g.user = world;
@@ -1243,6 +1507,13 @@ void track_tv_spots(const TrackWorld& w, Array<TrackTvSpot>* out) {
         c.side = side;
         GroundHit gh;
         if (track_world_sample(w, c.pos, &gh) && gh.height + 3.0f > c.pos.y) c.pos.y = gh.height + 3.0f;
+        // In a tunnel: on the run-off by the wall, under the ceiling.
+        if (tp.index < w.part.count && (track_in_tunnel(w, tp.index) || track_in_tunnel(w, next_pt(w, tp.index)))) {
+            f32 wall = tp.index < sides.count && sides[tp.index].wall > 0.0f ? sides[tp.index].wall : w.half_width + TRACK_KERB_W;
+            Vec3 q, f2, r2;
+            track_frame(w, sd + 10.0f, &q, &f2, &r2);
+            c.pos = q + r2 * (side * (wall - 0.6f)) + Vec3(0, TRACK_TUNNEL_HEADROOM - 1.0f, 0);
+        }
         out->push(c);
     }
 }

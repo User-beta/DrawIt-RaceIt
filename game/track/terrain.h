@@ -138,13 +138,18 @@ struct TrackLand {
     f32 scale = 1;
     const f32* layout_cum = nullptr;  // layout_count + 1 distances (cum[count] = layout length)
     u32 layout_count = 0;
+    // The circuit's own tunnels: (from, to) metres along the layout's line (data/tracks/world/tunnels.json,
+    // track_tunnels_from_json in track_structures.h).
+    const Vec2* tunnels = nullptr;
+    u32 tunnel_count = 0;
 };
 
 struct TrackWorld;
 // Base terrain from the land (real) or the document's style (seed for hills). bounds: track bounds.
 void terrain_setup_base(TrackTerrain* t, TerrainMode mode, u32 seed, Vec2 bmin, Vec2 bmax, const TrackLand* land);
-// Carve samples and land use; needs the world's heights and sides.
-void terrain_build_track(TrackWorld* w, const TrackLand* land);
+// Carve samples and land use (land_use false: keep the land-use rasters of an earlier call); needs the
+// world's heights, sides and parts (bridge decks do not raise the land under them).
+void terrain_build_track(TrackWorld* w, const TrackLand* land, bool land_use = true);
 
 // A trench for an underpass's ramps (track_structures.cpp): carve samples within `half` metres of the
 // segment a-b are lowered to at most lerp(ha, hb, t) (t: the projection on a-b) with full weight.
@@ -154,5 +159,6 @@ struct TerrainCut {
     Vec2 a, b;
     f32 ha = 0, hb = 0;
     f32 half = 0;
+    bool square = false;  // flat ends at a and b (bridge decks), else round
 };
 void terrain_apply_cuts(TrackTerrain* t, const TerrainCut* cuts, u32 count, bool (*keep)(void* user, Vec2 q), void* user);
