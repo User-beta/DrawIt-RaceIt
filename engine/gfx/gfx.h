@@ -115,8 +115,11 @@ Stats stats();  // counters of the previous frame
 // GPU_MARK_END when it is presented; render3d writes the marks in between. Results arrive a few
 // frames late; gpu_times reads the latest finished frame: ms[i] = milliseconds from the previous
 // written mark to mark i (0 when mark i was not written). Off until enabled (costs a little).
+// The span up to GPU_MARK_SCENE holds the clear of the back buffer, where the GPU waits for the swap
+// chain to give the buffer back (with VSync most of a frame): it is waiting, not work.
 enum GpuMark : u32 {
     GPU_MARK_START = 0,
+    GPU_MARK_SCENE,        // start of the 3D scene (render3d::end_frame)
     GPU_MARK_SHADOW,       // end of the shadow maps
     GPU_MARK_OPAQUE,       // end of the opaque scene
     GPU_MARK_SKY,

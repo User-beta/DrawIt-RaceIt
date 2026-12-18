@@ -46,7 +46,7 @@ void set_skip(const char* letters);
 struct Summary {
     f32 fps = 0, frame_ms = 0;
     f32 cpu_ms[SectionCount] = {};
-    f32 gpu_ms = 0;  // whole GPU frame
+    f32 gpu_ms = 0;  // GPU work of a frame (without the wait for the back buffer, gpu_pass_ms[GPU_MARK_SCENE])
     f32 gpu_pass_ms[8] = {};  // gfx::GpuMark order (index 0 unused)
     f32 counters[CounterCount] = {};
 };

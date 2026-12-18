@@ -405,8 +405,10 @@ void update_resolution_scale() {
     }
     f64 ms[gfx::GPU_MARK_COUNT];
     if (!gfx::gpu_times(ms)) return;
+    // Work only: from the start of the scene (the wait for the back buffer before it would read as a
+    // GPU at its limit whenever VSync holds the frame rate).
     f64 total = 0;
-    for (u32 i = 1; i < gfx::GPU_MARK_COUNT; i++) total += ms[i];
+    for (u32 i = gfx::GPU_MARK_SCENE + 1; i < gfx::GPU_MARK_COUNT; i++) total += ms[i];
     if (total <= 0.0) return;
     g.gpu_ema = g.gpu_ema <= 0.0f ? (f32)total : g.gpu_ema * 0.85f + (f32)total * 0.15f;
     if (++g.dyn_frames < 12) return;
@@ -901,6 +903,7 @@ void end_frame() {
     perf::Scope ps(perf::Render);
     g.in_frame = false;
     perf::count(perf::MeshItems, g.items.count);
+    gfx::gpu_mark(gfx::GPU_MARK_SCENE);
     const Environment& e = g.env;
     Vec3 sun = normalize(e.sun_dir);
     if (length_sq(sun) < 0.5f) sun = Vec3(0, 1, 0);

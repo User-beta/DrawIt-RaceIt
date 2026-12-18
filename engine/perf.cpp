@@ -13,7 +13,7 @@ namespace {
 
 const char* SECTION_NAMES[SectionCount] = {"sim", "terrain", "scenery", "build", "render", "cull", "ui", "present"};
 const char* COUNTER_NAMES[CounterCount] = {"draws", "tris", "items", "patches", "patch_builds", "chunks", "trees", "shadow_draws", "res_pct"};
-const char* GPU_NAMES[gfx::GPU_MARK_COUNT] = {"", "shadow", "opaque", "sky", "transp", "post", "ui"};
+const char* GPU_NAMES[gfx::GPU_MARK_COUNT] = {"", "wait", "shadow", "opaque", "sky", "transp", "post", "ui"};
 
 struct State {
     bool on = false, log = false;
@@ -80,7 +80,7 @@ void end_frame(f64 frame_seconds) {
     s.gpu_ms = 0;
     for (u32 i = 0; i < gfx::GPU_MARK_COUNT && i < 8; i++) {
         s.gpu_pass_ms[i] = g.gpu_frames ? (f32)(g.sum_gpu[i] / (f64)g.gpu_frames) : 0.0f;
-        if (i > 0) s.gpu_ms += s.gpu_pass_ms[i];
+        if (i > gfx::GPU_MARK_SCENE) s.gpu_ms += s.gpu_pass_ms[i];  // work, not the wait for the back buffer
     }
     if (g.log) {
         char buf[768];

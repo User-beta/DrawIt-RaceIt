@@ -1,5 +1,10 @@
 # Release notes
 
+## DrawIt-RaceIt 0.1.6
+
+- Keep 60 fps no longer makes the picture blurry for no reason: with VSync on, the game had counted the wait for the screen as work and lowered the 3D resolution all the time. Now it lowers it only when the graphics chip really can't keep up.
+- The speed overlay (--perf-log) shows the wait for the screen separately.
+
 ## DrawIt-RaceIt 0.1.5
 
 - Nordschleife: the trackside TV cameras now have a clear view of the road; trees no longer fill the whole picture.
