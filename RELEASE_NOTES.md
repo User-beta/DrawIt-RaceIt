@@ -1,5 +1,11 @@
 # Release notes
 
+## DrawIt-RaceIt 0.1.5
+
+- Nordschleife: the trackside TV cameras now have a clear view of the road; trees no longer fill the whole picture.
+- Nordschleife: calmer water in the distance, and Nurburg castle stands on a grassy hill top above the woods.
+- Nurburg GP circuit: now also has its real wide surroundings.
+
 ## DrawIt-RaceIt 0.1.4
 
 - Much faster: only what you can see is drawn, shadows are cheaper and maps load in under a second. The Nordschleife runs about twice as fast as in 0.1.3.
