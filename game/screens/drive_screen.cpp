@@ -207,28 +207,12 @@ void save_ghost() {
 
 void build_tv_cameras() {
     g.tv.clear();
-    const TrackWorld& w = g.track.world;
-    f32 from = w.closed ? 0.0f : -20.0f;
-    f32 to = w.closed ? w.length : w.length + 40.0f;
-    f32 spacing = Clamp(w.length / 14.0f, 120.0f, 220.0f);
-    i32 k = 0;
-    for (f32 sd = from + 40.0f; sd < to - (w.closed ? 60.0f : 0.0f); sd += spacing, k++) {
-        Vec3 p, fwd, right;
-        track_frame(w, sd, &p, &fwd, &right);
-        f32 side = (k & 1) ? 1.0f : -1.0f;
-        f32 off = w.half_width + 9.0f;
-        TrackPos tp = track_locate(w, p, TRACK_NO_HINT);
-        const Array<TrackSide>& sides = w.side[side > 0 ? 1 : 0];
-        if (tp.index < sides.count) {
-            const TrackSide& ts = sides[tp.index];
-            if (ts.wall > 0) off = ts.wall + 2.5f;
-            off = Min(off, Max(ts.limit * 0.85f, w.half_width + 3.0f));
-        }
+    // The spots are shared with the scenery, which keeps their view of the road free of trees.
+    Array<TrackTvSpot> spots;
+    track_tv_spots(g.track.world, &spots);
+    for (const TrackTvSpot& sp : spots) {
         TvCam c;
-        c.pos = p + right * (side * off) + Vec3(0, 4.5f, 0) + fwd * 10.0f;
-        // Never inside a bank beside the road.
-        GroundHit gh;
-        if (track_world_sample(w, c.pos, &gh) && gh.height + 3.0f > c.pos.y) c.pos.y = gh.height + 3.0f;
+        c.pos = sp.pos;
         g.tv.push(c);
     }
     g.tv_index = -1;

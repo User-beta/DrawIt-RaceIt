@@ -62,7 +62,7 @@ u32 check_scenery(const Scenery& s, u32* trees_out) {
             trees += tr.count;
             for (const SceneryTree& t : tr) {
                 Vec2 q = world_to_track(t.pos);
-                if (scenery_mask_at(s, q) & (SCENERY_CORRIDOR | SCENERY_STRUCTURE | SCENERY_WAY)) bad++;
+                if (scenery_mask_at(s, q) & (SCENERY_CORRIDOR | SCENERY_STRUCTURE | SCENERY_WAY | SCENERY_TV_VIEW)) bad++;
             }
         }
     *trees_out = trees;
