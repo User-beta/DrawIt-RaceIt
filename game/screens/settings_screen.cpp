@@ -112,17 +112,21 @@ f32 page_driving(Rect content) {
     f32 start = content.y;
     Settings& s = settings();
     const ui::Theme& t = ui::theme();
-    section_title(&content, "Handling");
-    const Str hand[] = {"Standard", "Formula handling (beta)"};
-    labelled_chips(&content, "handling", "Car handling", hand, 2, &s.handling);
-    Rect note = next_row(&content, 40);
-    cut_left(&note, Min(ui::pt(220), note.w * 0.38f));
-    ui::text_wrapped(note,
-                     s.handling == 1 ? "Experimental: the detailed formula-car model, with more grip, downforce and a car that "
-                                       "bites back. Settings and feel may still change."
-                                     : "Simple and forgiving. Recommended.",
-                     font::UI, ui::SIZE_SMALL, t.dim);
-    cut_top(&content, ui::pt(8));
+    // The handling chooser is hidden until the code is typed (settings_unlock_check); a hidden
+    // Formula setting still applies.
+    if (s.handling_unlocked) {
+        section_title(&content, "Handling");
+        const Str hand[] = {"Standard", "Formula handling (beta)"};
+        labelled_chips(&content, "handling", "Car handling", hand, 2, &s.handling);
+        Rect note = next_row(&content, 40);
+        cut_left(&note, Min(ui::pt(220), note.w * 0.38f));
+        ui::text_wrapped(note,
+                         s.handling == 1 ? "Experimental: the detailed formula-car model, with more grip, downforce and a car that "
+                                           "bites back. Settings and feel may still change."
+                                         : "Simple and forgiving. Recommended.",
+                         font::UI, ui::SIZE_SMALL, t.dim);
+        cut_top(&content, ui::pt(8));
+    }
     section_title(&content, "Assists");
     ui::toggle(ui::make_id("as_gears"), next_row(&content, 52), "Automatic gears", &s.assist_auto_gears);
     ui::toggle(ui::make_id("as_abs"), next_row(&content, 52), "Anti-lock brakes", &s.assist_abs);
@@ -292,6 +296,7 @@ void settings_select_tab(i32 tab) { g_tab = Clamp(tab, 0, 4); }
 
 void screen_settings(Rect area) {
     const ui::Theme& t = ui::theme();
+    settings_unlock_check();
     draw_background(area, false);
     Rect content = screen_margins(area);
     bool back = false;

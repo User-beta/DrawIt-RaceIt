@@ -17,6 +17,7 @@ struct Settings {
     bool check_updates = true;
     // Driving
     i32 handling = 0;      // 0 Standard, 1 Formula handling (beta)
+    bool handling_unlocked = false;  // the "Car handling" chooser is shown (typed 7 7 5 5 4 4, unlock_code.h)
     bool assist_auto_gears = true;
     bool assist_abs = true;
     bool assist_traction = true;
@@ -32,3 +33,7 @@ void settings_save();
 // Applies settings that talk to the platform (full screen, frame rate, volume).
 void settings_apply();
 f32 ui_size_factor(i32 ui_size);
+// Feeds this frame's typed text to the hidden-handling code (unlock_code.h); on the code it reveals
+// the "Car handling" chooser for good (saved) and shows a toast. Call once per frame where the
+// chooser can appear (Settings, the drive pause menu).
+void settings_unlock_check();

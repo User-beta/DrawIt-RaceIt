@@ -3,7 +3,10 @@
 #include "../engine/audio/audio.h"
 #include "../engine/base/log.h"
 #include "../engine/io/json.h"
+#include "../engine/input/input.h"
 #include "../engine/platform.h"
+#include "../engine/ui/ui.h"
+#include "unlock_code.h"
 
 #include <math.h>
 
@@ -46,6 +49,7 @@ void settings_load() {
     s.dynamic_res = json::get_bool(r, "dynamic_res", s.dynamic_res);
     s.check_updates = json::get_bool(r, "check_updates", s.check_updates);
     s.handling = Clamp(json::get_int(r, "handling", s.handling), 0, 1);
+    s.handling_unlocked = json::get_bool(r, "handling_unlocked", s.handling_unlocked);
     s.assist_auto_gears = json::get_bool(r, "assist_auto_gears", s.assist_auto_gears);
     s.assist_abs = json::get_bool(r, "assist_abs", s.assist_abs);
     s.assist_traction = json::get_bool(r, "assist_traction", s.assist_traction);
@@ -73,6 +77,7 @@ void settings_save() {
     w.field("dynamic_res", s.dynamic_res);
     w.field("check_updates", s.check_updates);
     w.field("handling", s.handling);
+    w.field("handling_unlocked", s.handling_unlocked);
     w.field("assist_auto_gears", s.assist_auto_gears);
     w.field("assist_abs", s.assist_abs);
     w.field("assist_traction", s.assist_traction);
@@ -95,4 +100,16 @@ void settings_apply() {
         default: plat::set_vsync(false); plat::set_frame_cap(0); break;
     }
     audio::set_master_volume(s.master_volume);
+}
+
+void settings_unlock_check() {
+    static UnlockCode code;
+    Str typed = input::text_typed();
+    if (!typed.len) return;
+    if (!unlock_code_feed_text(&code, typed.ptr, typed.len, ui::time())) return;
+    if (g_settings.handling_unlocked) return;
+    g_settings.handling_unlocked = true;
+    settings_save();
+    LOG_INFO("Settings: car handling chooser revealed");
+    ui::toast("Car handling unlocked: Settings > Driving.");
 }
