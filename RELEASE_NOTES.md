@@ -1,5 +1,12 @@
 # Release notes
 
+## DrawIt-RaceIt 0.1.8
+
+- Out lap: you start on the grid behind the line and the first lap is an untimed out lap. Timing starts when you first cross the line.
+- New lap (Esc menu, N on the keyboard, X on a gamepad): puts you back a short way before the line, already moving, to start a fresh timed lap.
+- Old ghost cars from the flat maps (0.1.7 and older) are no longer shown; your next best lap records a new one. Formula handling ghosts are kept apart from Standard ones.
+- The Formula handling choice is hidden.
+
 ## DrawIt-RaceIt 0.1.7
 
 - Real bridges: where a track crosses itself, the upper road is an open bridge on pillars with railings, not an earth bank. The Nordschleife's Breidscheid and Quiddelbacher Hoehe are open bridges too.
