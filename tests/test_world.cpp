@@ -891,6 +891,21 @@ TEST(session_ghost_fits_world) {
     CHECK(rig.s.ghost.best.lap_ms == 50000);
 }
 
+TEST(session_pos_at_crossing) {
+    // "New lap" places the car by lap distance: on a figure-8 every spot, the crossing included, must
+    // be located on its own road.
+    TrackDoc doc;
+    make_figure8(&doc);
+    TrackShape shape;
+    TrackWorld w;
+    CHECK(build_world(&doc, &shape, &w));
+    CHECK(w.closed && w.levels.count == 1);
+    u32 bad = 0;
+    for (f32 s = 0.0f; s < w.length; s += 1.0f)
+        if (s_diff(w, drive_track_pos_at(w, s).s, s) > 0.5f) bad++;
+    CHECK(bad == 0);
+}
+
 TEST(unlock_code_775544) {
     auto feed = [](UnlockCode* u, const char* text, f32 t0, f32 step) {
         bool done = false;

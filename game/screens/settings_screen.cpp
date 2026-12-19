@@ -296,7 +296,6 @@ void settings_select_tab(i32 tab) { g_tab = Clamp(tab, 0, 4); }
 
 void screen_settings(Rect area) {
     const ui::Theme& t = ui::theme();
-    settings_unlock_check();
     draw_background(area, false);
     Rect content = screen_margins(area);
     bool back = false;

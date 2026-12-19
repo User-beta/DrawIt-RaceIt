@@ -94,6 +94,9 @@ f32 drive_new_lap_distance(const TrackWorld& w);
 // the cornering speed of the tightest bend there, with room to brake for it, at most 80 % of the top
 // speed and at least 8 m/s.
 f32 drive_new_lap_speed(const TrackWorld& w, CarClass c, Handling h, f32 s_from, f32 s_to);
+// The track position of the centre-line spot at lap distance s, located from s's own segment (so a spot
+// at a crossing stays on its own road; a plain track_locate without a hint may pick the other one).
+TrackPos drive_track_pos_at(const TrackWorld& w, f32 s);
 // Is a ghost loaded from disk right for this session: the same track, class, handling and world
 // version (ghost_matches), and its frames still sit on this world's ground (a sanity check against a
 // world that changed without a version bump: at most a quarter of the sampled frames more than 1.5 m

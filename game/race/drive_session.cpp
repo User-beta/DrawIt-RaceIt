@@ -60,7 +60,30 @@ void place_on_grid(DriveSession* s) {
     s->pos = track_locate(s->track->world, s->state.pos, TRACK_NO_HINT);
 }
 
+// Segment index of lap distance s on a loop (the track_locate hint for a spot placed by distance).
+u32 loop_segment_at(const TrackWorld& w, f32 s) {
+    u32 segs = w.segment_count();
+    if (!segs || w.cum.count < segs + 1 || w.length <= 0.0f) return TRACK_NO_HINT;
+    s = fmodf(s, w.length);
+    if (s < 0.0f) s += w.length;
+    f32 x = s + w.s0;
+    if (x >= w.cum[segs]) x -= w.cum[segs];
+    u32 lo = 0, hi = segs - 1;
+    while (lo < hi) {
+        u32 mid = (lo + hi + 1) / 2;
+        if (w.cum[mid] <= x) lo = mid;
+        else hi = mid - 1;
+    }
+    return lo;
+}
+
 }  // namespace
+
+TrackPos drive_track_pos_at(const TrackWorld& w, f32 s) {
+    Vec3 p;
+    track_frame(w, s, &p, nullptr, nullptr);
+    return track_locate(w, p, w.closed ? loop_segment_at(w, s) : TRACK_NO_HINT);
+}
 
 void drive_session_start(DriveSession* s, DriveTrack* track, Handling h, const Assists& a, u32 laps_target) {
     s->track = track;
@@ -151,7 +174,9 @@ bool drive_session_new_lap(DriveSession* s) {
     s->state.gear = gear;
     s->state.rpm = Clamp(v / cp.wheel_radius_rear * cp.gear_ratio[gear - 1] * rpm_per_rads, cp.idle_rpm, cp.limiter_rpm);
     s->prev = s->state;
-    s->pos = track_locate(w, s->state.pos, TRACK_NO_HINT);
+    // Located from the segment at sd: without a hint a spot at a crossing (figure-8, bridges) could be
+    // put on the other road, with the wrong lap distance.
+    s->pos = drive_track_pos_at(w, sd);
     s->upside_ticks = 0;
     s->launch_rev = 0;
     s->launch_cut = 0;
@@ -184,6 +209,7 @@ void drive_session_step(DriveSession* s, const CarInput& input) {
     s->events = 0;
     s->tick++;
     const bool standard = s->handling == Handling::Standard;
+    bool started_now = false;
     if (s->phase == DrivePhase::Countdown) {
         if (standard) {
             // The throttle revs the engine against the launch gauge (heard and shown as rpm).
@@ -195,9 +221,9 @@ void drive_session_step(DriveSession* s, const CarInput& input) {
         s->phase = DrivePhase::Running;
         lap_timer_start(&s->timer, s->tick, s->track->world.closed);  // loops: the out lap
         if (standard) car_launch(&s->state, car_launch_quality(s->launch_rev, s->assists.traction));
+        started_now = true;  // (not when "New lap" ended the countdown early)
     }
 
-    bool started_now = s->tick == DRIVE_GO_TICK;
     CarInput in = input;
     if (s->phase == DrivePhase::Finished) {
         // Brake to a stop and stay there. A full brake pedal on a stopped car would select reverse

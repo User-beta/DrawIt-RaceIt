@@ -929,7 +929,11 @@ void new_lap() {
 
 void pause_menu(Rect area, ScreenId from) {
     const ui::Theme& t = ui::theme();
-    Rect r = rect_centered(area, Min(area.w - pt(24), pt(600)), Min(area.h - pt(24), pt(548)));
+    // Loops: Resume | New lap | Restart. Pad: X (or the N key) is New lap, B resumes.
+    bool loop = g.track.world.closed && g.s.phase != DrivePhase::Finished;
+    // The panel fits what it shows: the New lap hint (loops) and the Handling row (once revealed).
+    f32 panel_h = 464.0f + (loop ? 22.0f : 0.0f) + (settings().handling_unlocked ? 84.0f : 0.0f);
+    Rect r = rect_centered(area, Min(area.w - pt(24), pt(600)), Min(area.h - pt(24), pt(panel_h)));
     if (!ui::modal_begin(PAUSE_MODAL, r)) return;
     Rect in = rect_inset(r, pt(24), pt(16));
     Rect head = cut_top(&in, pt(46));
@@ -941,8 +945,6 @@ void pause_menu(Rect area, ScreenId from) {
         return;
     }
     settings_unlock_check();
-    // Loops: Resume | New lap | Restart. Pad: X (or the N key) is New lap, B resumes.
-    bool loop = g.track.world.closed && g.s.phase != DrivePhase::Finished;
     Rect row = cut_top(&in, pt(48));
     u32 cols = loop ? 3 : 2;
     f32 bw = (row.w - pt(12) * (f32)(cols - 1)) / (f32)cols;

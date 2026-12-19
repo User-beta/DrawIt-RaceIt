@@ -34,6 +34,6 @@ void settings_save();
 void settings_apply();
 f32 ui_size_factor(i32 ui_size);
 // Feeds this frame's typed text to the hidden-handling code (unlock_code.h); on the code it reveals
-// the "Car handling" chooser for good (saved) and shows a toast. Call once per frame where the
-// chooser can appear (Settings, the drive pause menu).
+// the "Car handling" chooser for good (saved) and shows a toast. Called at most once per frame: by
+// game_frame on every menu screen, and by the drive screen's pause menu.
 void settings_unlock_check();

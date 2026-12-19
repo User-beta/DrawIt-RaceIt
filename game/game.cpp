@@ -291,6 +291,9 @@ void game_frame(f64 dt_) {
     ui::begin_frame(&g.canvas, (f32)w, (f32)h, scale, dt);
 
     if (input::key_pressed(input::Key::F1) && g.screen != ScreenId::Gallery) go_to(ScreenId::Gallery);
+    // 7 7 5 5 4 4 reveals the hidden "Car handling" chooser from any menu screen (the drive screen
+    // reads it in its pause menu only).
+    if (g.screen != ScreenId::Drive) settings_unlock_check();
 
     Rect area(0, 0, (f32)w, (f32)h);
     g.fade = Min(1.0f, g.fade + dt * 7.0f);
