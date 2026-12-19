@@ -1,10 +1,12 @@
 # Headless drive test inputs (--drive-test ... --script): times in seconds after the green light.
 # Away from the grid (about 120 m), brake, then the brake pedal reverses the car (automatic gears)
-# backwards over the start line and on to about 80 m behind it (must not count as a lap), the R reset
-# (back on the road, facing forward), then the autopilot crosses the line forwards (still no lap: the
-# sectors were not driven) and drives two full laps. The report must show exactly two laps, the first
-# one invalid because of the reset.
+# backwards over the start line and on to about 80 m behind it, the R reset (back on the road, facing
+# forward), then the autopilot crosses the line forwards and drives on. All of that is the untimed
+# out lap (it must not end early, and its reset invalidates nothing); the out lap ends at the line
+# after about 121 s. A second reset 30 s into lap 1 makes that lap invalid. The report must show
+# exactly two laps, the first one invalid because of the reset.
 0 4 1 0 0
 4 26 0 1 0
 reset 26.5
 auto 27 600
+reset 150

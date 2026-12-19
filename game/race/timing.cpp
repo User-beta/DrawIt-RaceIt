@@ -28,8 +28,9 @@ u32 sector_of(const LapTimer& t, f32 s) {
     return 2;
 }
 
-void begin_lap(LapTimer* t, u32 tick) {
+void begin_lap(LapTimer* t, u32 tick, bool out_lap = false) {
     t->state = LapState::Running;
+    t->out_lap = out_lap && t->closed;
     t->lap_start_tick = tick;
     t->sector_start_tick = tick;
     t->next = 0;
@@ -81,6 +82,17 @@ void complete_lap(LapTimer* t, u32 tick) {
 // The car crossed checkpoint t->next forwards.
 void reach_checkpoint(LapTimer* t, u32 tick) {
     u32 k = t->next;
+    if (t->out_lap) {
+        // Untimed: only the progress counts; at the line the first timed lap starts.
+        if (k < 2) {
+            t->next = (u8)(k + 1);
+            t->sector_start_tick = tick;
+            if (k == 0) t->sector1_end_tick = tick;
+        } else {
+            begin_lap(t, tick);
+        }
+        return;
+    }
     t->sector_ms[k] = ticks_to_ms(tick) - ticks_to_ms(t->sector_start_tick);
     if (k < 2) {
         if (k == 0) t->sector1_end_tick = tick;
@@ -113,9 +125,23 @@ void lap_timer_init(LapTimer* t, const TrackWorld& w) {
     t->checkpoint[2] = w.length;
 }
 
-void lap_timer_start(LapTimer* t, u32 tick) {
+void lap_timer_start(LapTimer* t, u32 tick, bool out_lap) {
     t->events = 0;
-    begin_lap(t, tick);
+    begin_lap(t, tick, out_lap);
+}
+
+void lap_timer_new_lap(LapTimer* t, u32 tick, f32 s) {
+    if (!t->closed || t->state == LapState::Finished || t->length <= 0.0f || !isfinite(s)) return;
+    s = fmodf(s, t->length);
+    if (s < 0.0f) s += t->length;
+    u8 events = t->events;
+    begin_lap(t, tick, true);
+    t->events = events;  // nothing was completed or started yet
+    t->next = (u8)Min(sector_of(*t, s), 2u);
+    t->sector1_end_tick = tick;
+    t->off_ticks = 0;
+    t->last_s = s;
+    t->has_last_s = true;
 }
 
 void lap_timer_update(LapTimer* t, u32 tick, const TrackPos& pos, f32 car_half_width) {
@@ -153,6 +179,11 @@ void lap_timer_update(LapTimer* t, u32 tick, const TrackPos& pos, f32 car_half_w
     t->has_last_s = true;
 
     if (t->state != LapState::Running) return;
+    if (t->out_lap) {
+        // No time, no delta on the out lap.
+        t->current_ms = 0;
+        return;
+    }
     // Track limits never invalidate a lap (user, 2026-12-12): going off is punished by the car physics
     // instead (off the road the car is held to 60 km/h). off_ticks is still counted for the HUD and tests.
     t->current_ms = ticks_to_ms(tick) - ticks_to_ms(t->lap_start_tick);

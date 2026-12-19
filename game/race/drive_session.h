@@ -1,5 +1,11 @@
 // One car driving one track: the track world, the car, the start countdown, lap timing and the
-// best-lap ghost, advanced one fixed 120 Hz tick at a time. The drive screen and the headless drive
+// best-lap ghost, advanced one fixed 120 Hz tick at a time.
+//
+// Laps (loops): the car starts from the grid behind the line with the start lights; the first lap
+// is an untimed OUT LAP (timing.h), so the standing start never spoils a time. Timing starts when
+// the out lap reaches the line. drive_session_new_lap ("New lap" in the pause menu) puts the car,
+// rolling, a short way before the line at any time, so the next crossing starts a fresh timed lap.
+// Rally stages start at A, timed, as before. The drive screen and the headless drive
 // test both run exactly this, so what the test proves (laps complete, the same hash every run) holds
 // for the game.
 //
@@ -74,8 +80,25 @@ void drive_session_start(DriveSession* s, DriveTrack* track, Handling h, const A
 // cars more than 10 s in the air go back on the track.
 void drive_session_step(DriveSession* s, const CarInput& in);
 // Puts the car back on the road centre at its nearest track position, facing along the track, at
-// rest. A running lap becomes invalid.
+// rest. A running lap becomes invalid (the out lap has nothing to invalidate).
 void drive_session_reset_car(DriveSession* s);
+// "New lap" (loops): drops the running lap or out lap and puts the car on the centre line
+// drive_new_lap_distance() before the start line, facing along the track and rolling at
+// drive_new_lap_speed(), with the timer on an out lap (the next crossing starts a timed lap). Skips
+// the countdown if it still runs. Completed laps and the best stay; nothing is invalidated. False
+// (nothing done) on rally stages and after the finish.
+bool drive_session_new_lap(DriveSession* s);
+// How far before the line "New lap" puts the car (metres): 8 % of the lap, 60..180 m.
+f32 drive_new_lap_distance(const TrackWorld& w);
+// A sensible speed (m/s) for a car at lap distance s_from that has to make the road up to s_to:
+// the cornering speed of the tightest bend there, with room to brake for it, at most 80 % of the top
+// speed and at least 8 m/s.
+f32 drive_new_lap_speed(const TrackWorld& w, CarClass c, Handling h, f32 s_from, f32 s_to);
+// Is a ghost loaded from disk right for this session: the same track, class, handling and world
+// version (ghost_matches), and its frames still sit on this world's ground (a sanity check against a
+// world that changed without a version bump: at most a quarter of the sampled frames more than 1.5 m
+// above or below the ground)?
+bool drive_ghost_usable(const DriveTrack& track, Handling h, const Ghost& g);
 // Number of red lights showing (0..3) and whether they are green, for the start lights.
 void drive_session_lights(const DriveSession& s, u32* red, bool* green);
 // Throttle for a driver that launches well (autopilot, demo): revs up into the launch window

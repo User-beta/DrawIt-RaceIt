@@ -2,7 +2,8 @@
 // pad. The simulation is game/race/drive_session (fixed 120 Hz ticks, the same code the headless
 // --drive-test runs); this screen turns devices into per-tick CarInput, draws the interpolated state
 // in 3D with chase / cockpit / TV cameras (free orbit while paused), the HUD, the pause menu, the
-// best-lap ghost and the engine sound.
+// best-lap ghost and the engine sound. Loops begin with an untimed out lap; the pause menu's "New
+// lap" (pad: X) puts the car, rolling, a short way before the line for a fresh timed lap.
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -108,6 +109,7 @@ struct Drive {
     bool paused = false;
     f32 steer = 0, throttle = 0, brake = 0;  // keyboard after per-tick shaping
     i8 pending_shift = 0;
+    bool pad_x_held = false;  // X chose "New lap": no handbrake until it is let go
 
     // Camera
     i32 cam = CAM_CHASE;
@@ -159,20 +161,34 @@ Assists current_assists() {
     return a;
 }
 
-StrBuf ghost_path(u32 hash) {
-    return str_format("%s/ghosts/%08x.ghost", StrBuf(plat::user_data_dir()).c_str(), hash);
+Handling session_handling() {
+    Handling h = current_handling();
+    if (g.arg_handling >= 0) h = g.arg_handling == 1 ? Handling::FormulaBeta : Handling::Standard;
+    return h;
 }
 
-void load_ghost() {
+// One file per track and handling (Formula handling ghosts never replace Standard ones).
+StrBuf ghost_path(u32 hash, Handling h) {
+    return str_format("%s/ghosts/%08x%s.ghost", StrBuf(plat::user_data_dir()).c_str(), hash, h == Handling::FormulaBeta ? "-beta" : "");
+}
+
+// Loads the saved best ghost for the handling the next session uses. Ghosts of another world version
+// (older ones were driven on flat maps, or before the bridges) are left out (drive_ghost_usable), and
+// so is their lap time; the next best lap replaces the file.
+void load_ghost(Handling h) {
     ghost_clear(&g.s.ghost.best);
     Array<u8> bytes;
-    if (!plat::file_read(ghost_path(g.track.hash).str(), &bytes)) return;
+    if (!plat::file_read(ghost_path(g.track.hash, h).str(), &bytes)) return;
     Ghost gh;
     if (!ghost_read(bytes.data, bytes.count, &gh)) {
         LOG_WARN("Ghost file for track %08x could not be read", g.track.hash);
         return;
     }
-    if (gh.track_hash != g.track.hash || gh.car_class != (u8)g.track.car) return;
+    if (!drive_ghost_usable(g.track, h, gh)) {
+        LOG_INFO("Ghost for track %08x left out (world version %u, now %u)", g.track.hash, (u32)gh.world_version,
+                 (u32)GHOST_WORLD_VERSION);
+        return;
+    }
     ghost_copy(gh, &g.s.ghost.best);
 }
 
@@ -208,7 +224,7 @@ void save_ghost() {
     plat::dir_create_all(dir.str());
     Array<u8> bytes;
     ghost_write(g.s.ghost.best, &bytes);
-    if (!plat::file_write_atomic(ghost_path(g.track.hash).str(), bytes.data, bytes.count)) LOG_WARN("Could not save the ghost");
+    if (!plat::file_write_atomic(ghost_path(g.track.hash, g.s.handling).str(), bytes.data, bytes.count)) LOG_WARN("Could not save the ghost");
     else LOG_INFO("Drive: ghost saved (%u ms)", g.s.ghost.best.lap_ms);
     prune_ghosts(dir);
 }
@@ -237,9 +253,7 @@ void reset_controls() {
 }
 
 void start_session() {
-    Handling h = current_handling();
-    if (g.arg_handling >= 0) h = g.arg_handling == 1 ? Handling::FormulaBeta : Handling::Standard;
-    drive_session_start(&g.s, &g.track, h, current_assists(), 0);
+    drive_session_start(&g.s, &g.track, session_handling(), current_assists(), 0);
     if (g.arg_start_s >= 0.0f) {
         // Render tests: put the car on the centre line at that lap distance, facing along the road.
         const TrackWorld& w = g.track.world;
@@ -292,7 +306,8 @@ DeviceInput read_devices() {
         d.pad_steer = car_pad_steer(pad.lx, g.s.handling);
         d.pad_throttle = pad.rt;
         d.pad_brake = pad.lt;
-        if (pad.buttons & input::GP_X) d.handbrake = true;
+        if (!(pad.buttons & input::GP_X)) g.pad_x_held = false;
+        if ((pad.buttons & input::GP_X) && !g.pad_x_held) d.handbrake = true;
     }
     return d;
 }
@@ -449,7 +464,7 @@ void draw_car(const Pose& p, CarClass c) {
 
 void draw_ghost(f32 alpha) {
     const Ghost& gh = g.s.ghost.best;
-    if (gh.lap_ms == 0 || g.s.timer.state != LapState::Running) return;
+    if (gh.lap_ms == 0 || g.s.timer.state != LapState::Running || g.s.timer.out_lap) return;
     f32 lap_t = ((f32)(g.s.tick - g.s.timer.lap_start_tick) + alpha) * TICK_S;
     GhostFrame f;
     if (!ghost_sample(gh, lap_t, &f)) return;
@@ -711,7 +726,7 @@ void draw_minimap(Rect r, const Pose& p) {
     // Ghost and car.
     const Ghost& gh = g.s.ghost.best;
     GhostFrame f;
-    if (gh.lap_ms && g.s.timer.state == LapState::Running &&
+    if (gh.lap_ms && g.s.timer.state == LapState::Running && !g.s.timer.out_lap &&
         ghost_sample(gh, (f32)(g.s.tick - g.s.timer.lap_start_tick) * TICK_S, &f)) {
         cv->circle(to_screen(world_to_track(f.pos)), pt(4.5f), HUD_GHOST);
     }
@@ -748,6 +763,8 @@ void draw_hud(Rect area, const Pose& p) {
     char buf[96], t1[32];
     f32 m = pt(18);
     bool rally = !g.track.world.closed;
+    // Loops: the countdown and the first lap are the untimed out lap.
+    bool out_lap = !rally && (tm.out_lap || tm.state == LapState::Waiting);
 
     // ---- Top left: lap / stage, times, delta, sectors
     Rect tl(area.x + m, area.y + m, pt(290), pt(rally ? 150 : 172));
@@ -758,14 +775,20 @@ void draw_hud(Rect area, const Pose& p) {
         f32 left = Max(0.0f, g.track.world.length - g.s.pos.s);
         if (tm.state == LapState::Finished) snprintf(buf, sizeof(buf), "STAGE  finished");
         else snprintf(buf, sizeof(buf), "STAGE  %.2f km to finish", left / 1000.0f);
+    } else if (out_lap) {
+        snprintf(buf, sizeof(buf), "OUT LAP");
     } else {
-        snprintf(buf, sizeof(buf), "LAP  %u", tm.state == LapState::Waiting ? 1u : tm.laps + 1);
+        snprintf(buf, sizeof(buf), "LAP  %u", tm.laps + 1);
     }
     hud_text(row, buf, font::UI_BOLD, ui::SIZE_SMALL, HUD_DIM);
     Rect big = cut_top(&in, pt(44));
-    format_time(t1, sizeof(t1), tm.current_ms);
-    hud_text(big, t1, font::DISPLAY_BOLD, 36, tm.lap_valid ? HUD_INK : HUD_WARN);
-    if (tm.has_delta && tm.state == LapState::Running) {
+    if (out_lap) {
+        hud_text(big, "Out lap", font::DISPLAY_BOLD, 36, HUD_DIM);
+    } else {
+        format_time(t1, sizeof(t1), tm.current_ms);
+        hud_text(big, t1, font::DISPLAY_BOLD, 36, tm.lap_valid ? HUD_INK : HUD_WARN);
+    }
+    if (tm.has_delta && tm.state == LapState::Running && !out_lap) {
         i32 dms = tm.delta_ms;
         snprintf(buf, sizeof(buf), "%c%d.%03d", dms <= 0 ? '-' : '+', abs(dms) / 1000, abs(dms) % 1000);
         f32 w = ui::text_width(font::DISPLAY_BOLD, 20, buf) + pt(18);
@@ -811,7 +834,7 @@ void draw_hud(Rect area, const Pose& p) {
         }
         hud_text(br, buf, font::UI, ui::SIZE_SMALL, HUD_DIM);
     }
-    if (tm.state == LapState::Running && !tm.lap_valid) {
+    if (tm.state == LapState::Running && !tm.lap_valid && !out_lap) {
         Rect inv(tl.x, tl.bottom() + pt(8), pt(130), pt(30));
         ui::canvas()->round_rect(inv, pt(8), color_alpha(HUD_BAD, 0.92f));
         hud_text(inv, "Lap invalid", font::UI_BOLD, ui::SIZE_BODY, rgba8(255, 255, 255), ui::Align::Center);
@@ -849,9 +872,10 @@ void draw_hud(Rect area, const Pose& p) {
     hud_text(un, buf, font::UI_BOLD, ui::SIZE_SMALL, HUD_DIM);
 
     // ---- Bottom left: small key help
-    Rect help(area.x + m, area.bottom() - m - pt(30), pt(430), pt(30));
+    Rect help(area.x + m, area.bottom() - m - pt(30), pt(rally ? 430 : 490), pt(30));
     ui::canvas()->round_rect(help, pt(8), HUD_BG_SOFT);
-    snprintf(buf, sizeof(buf), "%s camera  \xC2\xB7  C change  \xC2\xB7  R reset  \xC2\xB7  Esc pause", CAM_NAMES[g.cam]);
+    snprintf(buf, sizeof(buf), "%s camera  \xC2\xB7  C change  \xC2\xB7  R reset  \xC2\xB7  Esc pause%s", CAM_NAMES[g.cam],
+             rally ? "" : ", new lap");
     hud_text(help, buf, font::UI, ui::SIZE_SMALL, HUD_DIM, ui::Align::Center);
 
     // ---- Centre: start lights and messages
@@ -871,13 +895,35 @@ void draw_hud(Rect area, const Pose& p) {
 // Pause menu and the end of a stage
 
 void apply_driving_settings() {
+    Handling before = g.s.handling;
     g.s.handling = current_handling();
     g.s.assists = current_assists();
     // A lap driven partly with other handling or assists is not a fair best (nor a fair ghost).
-    if (g.s.timer.state == LapState::Running && g.s.timer.lap_valid) {
+    if (g.s.timer.state == LapState::Running && g.s.timer.lap_valid && !g.s.timer.out_lap) {
         g.s.timer.lap_valid = false;
         show_message("Settings changed: lap invalid", HUD_WARN, 3.0f);
     }
+    // Ghosts are kept per handling: the other handling's best ghost takes over.
+    if (g.s.handling != before) {
+        load_ghost(g.s.handling);
+        g.s.ghost.best.handling = (u8)g.s.handling;
+        g.s.ghost.best.track_hash = g.track.hash;
+        g.s.ghost.best.car_class = (u8)g.s.car;
+        g.s.ghost.best.world_version = GHOST_WORLD_VERSION;
+        ghost_recorder_drop(&g.s.ghost);
+    }
+    if (g.demo) drive_autopilot_setup(&g.ap, g.s);
+}
+
+// The pause menu's "New lap": the car rolls towards the line from a short way before it.
+void new_lap() {
+    if (!drive_session_new_lap(&g.s)) return;
+    LOG_INFO("Drive: new lap from s=%.1f at %.0f km/h", (f64)g.s.pos.s, (f64)g.s.state.speed_kmh);
+    g.acc = 0;
+    g.pending_shift = 0;
+    g.cam_ready = false;
+    g.go_until = 0;
+    show_message("New lap: timing starts at the line", HUD_INK, 2.5f);
     if (g.demo) drive_autopilot_setup(&g.ap, g.s);
 }
 
@@ -894,14 +940,32 @@ void pause_menu(Rect area, ScreenId from) {
         ui::modal_end();
         return;
     }
+    settings_unlock_check();
+    // Loops: Resume | New lap | Restart. Pad: X (or the N key) is New lap, B resumes.
+    bool loop = g.track.world.closed && g.s.phase != DrivePhase::Finished;
     Rect row = cut_top(&in, pt(48));
-    f32 half = (row.w - pt(12)) * 0.5f;
-    if (ui::button(ui::make_id("resume"), Rect(row.x, row.y, half, row.h), "Resume", ui::ButtonKind::Primary, true, ui::Icon::Play))
+    u32 cols = loop ? 3 : 2;
+    f32 bw = (row.w - pt(12) * (f32)(cols - 1)) / (f32)cols;
+    auto col = [&](u32 i) { return Rect(row.x + (f32)i * (bw + pt(12)), row.y, bw, row.h); };
+    if (ui::button(ui::make_id("resume"), col(0), "Resume", ui::ButtonKind::Primary, true, ui::Icon::Play))
         close_pause();
-    if (ui::button(ui::make_id("restart"), Rect(row.x + half + pt(12), row.y, half, row.h), "Restart", ui::ButtonKind::Secondary, true,
-                   ui::Icon::Refresh)) {
+    if (loop) {
+        bool pad_new = input::gamepad_any_pressed(input::GP_X) || input::key_pressed(input::Key::N);
+        if (ui::button(ui::make_id("newlap"), col(1), "New lap", ui::ButtonKind::Secondary, true, ui::Icon::Flag) || pad_new) {
+            close_pause();
+            new_lap();
+            g.pad_x_held = true;
+            ui::modal_end();
+            return;
+        }
+    }
+    if (ui::button(ui::make_id("restart"), col(cols - 1), "Restart", ui::ButtonKind::Secondary, true, ui::Icon::Refresh)) {
         close_pause();
         start_session();
+    }
+    if (loop) {
+        Rect hint = cut_top(&in, pt(22));
+        ui::text(hint, "New lap: a fresh timed lap from just before the line (pad X, key N).", font::UI, ui::SIZE_SMALL, t.dim);
     }
     cut_top(&in, pt(14));
 
@@ -914,16 +978,19 @@ void pause_menu(Rect area, ScreenId from) {
     };
     const Str cams[CAM_COUNT] = {CAM_NAMES[0], CAM_NAMES[1], CAM_NAMES[2]};
     ui::chips(ui::make_id("p_camera"), label_row("Camera"), cams, CAM_COUNT, &g.cam);
-    const Str hand[2] = {"Standard", "Formula handling (beta)"};
-    i32 h = settings().handling;
-    if (ui::chips(ui::make_id("p_handling"), label_row("Handling"), hand, 2, &h) || h != settings().handling) {
-        settings().handling = h;
-        apply_driving_settings();
+    // Hidden until the code is typed (settings_unlock_check); a hidden Formula setting still applies.
+    if (settings().handling_unlocked) {
+        const Str hand[2] = {"Standard", "Formula handling (beta)"};
+        i32 h = settings().handling;
+        if (ui::chips(ui::make_id("p_handling"), label_row("Handling"), hand, 2, &h) || h != settings().handling) {
+            settings().handling = h;
+            apply_driving_settings();
+        }
+        Rect note = cut_top(&in, pt(20));
+        ui::text(Rect(note.x + pt(100), note.y, note.w - pt(100), note.h),
+                 h == 1 ? "Experimental: the detailed formula-car model." : "Simple and forgiving.", font::UI, ui::SIZE_SMALL, t.dim);
+        cut_top(&in, pt(10));
     }
-    Rect note = cut_top(&in, pt(20));
-    ui::text(Rect(note.x + pt(100), note.y, note.w - pt(100), note.h),
-             h == 1 ? "Experimental: the detailed formula-car model." : "Simple and forgiving.", font::UI, ui::SIZE_SMALL, t.dim);
-    cut_top(&in, pt(10));
     ui::text(cut_top(&in, pt(26)), "Assists", font::DISPLAY, 18, t.soft);
     Settings& s = settings();
     struct Toggle {
@@ -1030,7 +1097,7 @@ bool open_track(const TrackDoc& doc, u32 hash) {
     if (hash) g.track.hash = hash;
     g.meshes_dirty = true;
     build_tv_cameras();
-    load_ghost();
+    load_ghost(session_handling());
     if (g.arg_camera >= 0) g.cam = g.arg_camera;
     else g.cam = Clamp(settings().camera, 0, CAM_COUNT - 1);
     start_session();

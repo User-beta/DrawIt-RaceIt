@@ -11,6 +11,13 @@
 // (standing start from the grid behind the line; crossing the line just after the start is not a
 // lap).
 //
+// Out lap (loops only): lap_timer_start(..., out_lap = true) starts an untimed OUT LAP instead. It runs
+// through the same sector lines as a lap (so reversing over the line never ends it early), but it is
+// never counted, timed or recorded: when it reaches the line, lap 1 starts there (LAP_EVENT_STARTED,
+// no LAP_EVENT_COMPLETED). lap_timer_new_lap() abandons whatever runs (lap or out lap) and makes the
+// car's present spot, a short way before the line, part of an out lap, so its next forward crossing
+// of the line starts a fresh timed lap; completed laps, best and last times are untouched.
+//
 // Times are integer milliseconds from ticks: ms(tick) = tick * 1000 / 120 (rounded down), and
 // every interval is ms(end) - ms(begin), so sector times always add up exactly to the lap time.
 //
@@ -54,6 +61,7 @@ struct LapTimer {
 
     // State.
     LapState state = LapState::Waiting;
+    bool out_lap = false;   // the running "lap" is the untimed out lap
     u8 next = 0;            // checkpoint the car must cross next (0..2)
     bool behind = false;    // reversed over the line while next == 0
     bool has_last_s = false;
@@ -86,8 +94,12 @@ struct LapTimer {
 };
 
 void lap_timer_init(LapTimer* t, const TrackWorld& w);
-// Standing start: lap 1 (or the rally run) starts at this tick.
-void lap_timer_start(LapTimer* t, u32 tick);
+// Standing start: lap 1 (or the rally run) starts at this tick; with out_lap (loops only) an untimed
+// out lap starts instead and lap 1 starts at the line.
+void lap_timer_start(LapTimer* t, u32 tick, bool out_lap = false);
+// "New lap": drops the running lap (or out lap) and continues as an out lap from lap distance s (a
+// spot before the line). Loops only; does nothing on rally stages or after the finish.
+void lap_timer_new_lap(LapTimer* t, u32 tick, f32 s);
 // Once per simulation tick with the car's track position (track_locate). car_half_width is the
 // distance from the car's centre to its outer wheel edge.
 void lap_timer_update(LapTimer* t, u32 tick, const TrackPos& pos, f32 car_half_width = 0.9f);

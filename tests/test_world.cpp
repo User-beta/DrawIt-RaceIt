@@ -1,7 +1,11 @@
 // Tests for the track world (layout, ground and track-space queries), track meshes, lap timing and
 // ghosts.
+#include "../game/race/drive_session.h"
 #include "../game/race/ghost.h"
 #include "../game/race/timing.h"
+#include "../engine/io/sharecode.h"
+#include "../game/unlock_code.h"
+#include "../game/vehicle/autopilot.h"
 #include "../game/track/generators.h"
 #include "../game/track/track_mesh.h"
 #include "../game/track/track_world.h"
@@ -623,7 +627,7 @@ TEST(ghost_bytes_round_trip) {
     for (u32 i = 0; i < 100; i++) g.frames.push(pose_at((f32)i * 2.0f));
     Array<u8> bytes;
     ghost_write(g, &bytes);
-    CHECK(bytes.count == 24 + 100 * 36);
+    CHECK(bytes.count == 27 + 100 * 36);
     Ghost r;
     CHECK(ghost_read(bytes.data, bytes.count, &r));
     CHECK(r.track_hash == g.track_hash && r.car_class == 3 && r.lap_ms == 83456);
@@ -641,4 +645,281 @@ TEST(ghost_bytes_round_trip) {
     track_generate(TrackGenerator::Kart, 2, &b);
     CHECK(ghost_track_hash(a) == ghost_track_hash(a));
     CHECK(ghost_track_hash(a) != ghost_track_hash(b));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Out lap, New lap, ghost world versions, the hidden-handling code
+
+TEST(timing_out_lap) {
+    TimingRig rig;
+    rig.init(false);
+    f32 L = rig.world.length;
+    rig.at(L - 6);
+    lap_timer_start(&rig.timer, rig.tick, true);
+    CHECK(rig.timer.state == LapState::Running && rig.timer.out_lap);
+    // Over the line right after the start, back over it and on again: still the out lap.
+    u8 ev = rig.drive(L - 6, L + 30, 0.5f);
+    ev |= rig.drive(L + 30, L - 10, 0.5f);
+    ev |= rig.drive(L - 10, L + L * 0.5f, 0.5f);
+    CHECK(!(ev & LAP_EVENT_COMPLETED) && rig.timer.out_lap && rig.timer.laps == 0);
+    CHECK(rig.timer.current_ms == 0 && !rig.timer.has_delta);
+    CHECK(rig.timer.sector_ms[0] == 0);  // the out lap has no sector times
+    // At the line the first timed lap starts: no lap counted, no time, no best.
+    ev = rig.drive(L + L * 0.5f + 0.5f, 2 * L + 2, 0.5f);
+    CHECK((ev & LAP_EVENT_STARTED) && !(ev & LAP_EVENT_COMPLETED));
+    CHECK(!rig.timer.out_lap && rig.timer.laps == 0 && rig.timer.last_ms == 0 && rig.timer.best_ms == 0);
+    u32 start = rig.timer.lap_start_tick;
+    CHECK(rig.timer.current_ms > 0);
+    // Lap 1 is timed from that crossing.
+    ev = rig.drive(2 * L + 2.5f, 3 * L + 1, 1.0f);
+    CHECK((ev & LAP_EVENT_COMPLETED) && rig.timer.laps == 1 && rig.timer.last_valid);
+    CHECK(rig.timer.last_ms == ticks_to_ms(rig.timer.lap_start_tick) - ticks_to_ms(start));
+    CHECK(rig.timer.best_ms == rig.timer.last_ms);
+    // Rally stages have no out lap: the run is timed from the start.
+    TimingRig rally;
+    rally.init(true);
+    rally.at(-4);
+    lap_timer_start(&rally.timer, rally.tick, true);
+    CHECK(rally.timer.state == LapState::Running && !rally.timer.out_lap);
+}
+
+TEST(timing_new_lap) {
+    TimingRig rig;
+    rig.init(false);
+    f32 L = rig.world.length;
+    rig.drive(L - 5, 2 * L + 2, 1.0f);  // flying start, lap 1
+    CHECK(rig.timer.laps == 1);
+    u32 best = rig.timer.best_ms, last = rig.timer.last_ms;
+    rig.drive(2 * L + 3, 2 * L + L * 0.6f, 1.0f);  // part of lap 2 ...
+    CHECK(rig.timer.next == 1 && rig.timer.current_ms > 0);
+    // ... dropped: the car is put 80 m before the line.
+    lap_timer_new_lap(&rig.timer, rig.tick, L - 80);
+    CHECK(rig.timer.state == LapState::Running && rig.timer.out_lap && rig.timer.next == 2);
+    CHECK(rig.timer.laps == 1 && rig.timer.best_ms == best && rig.timer.last_ms == last && rig.timer.last_valid);
+    CHECK(rig.timer.lap_valid && rig.timer.sector_ms[0] == 0 && rig.timer.sector_ms[1] == 0);
+    // The jump itself crosses nothing; the next crossing starts a timed lap (not a completed one).
+    u8 ev = rig.drive(3 * L - 80, 3 * L - 1, 1.0f);
+    CHECK(!(ev & (LAP_EVENT_COMPLETED | LAP_EVENT_STARTED)) && rig.timer.out_lap);
+    ev = rig.drive(3 * L - 0.5f, 3 * L + 3, 1.0f);
+    CHECK((ev & LAP_EVENT_STARTED) && !(ev & LAP_EVENT_COMPLETED));
+    CHECK(!rig.timer.out_lap && rig.timer.laps == 1);
+    // A full timed lap after it counts normally (faster: the new best).
+    ev = rig.drive(3 * L + 4, 4 * L + 2, 1.25f);
+    CHECK((ev & LAP_EVENT_COMPLETED) && (ev & LAP_EVENT_NEW_BEST) && rig.timer.laps == 2 && rig.timer.best_ms < best);
+    // Rally stages: nothing happens.
+    TimingRig rally;
+    rally.init(true);
+    rally.drive(-5, 50, 1.0f);
+    u8 next = rally.timer.next;
+    u32 start = rally.timer.lap_start_tick;
+    lap_timer_new_lap(&rally.timer, rally.tick, 20);
+    CHECK(!rally.timer.out_lap && rally.timer.next == next && rally.timer.lap_start_tick == start);
+}
+
+TEST(ghost_skips_out_lap) {
+    TimingRig rig;
+    rig.init(false);
+    f32 L = rig.world.length;
+    GhostRecorder rec;
+    ghost_recorder_init(&rec, 77, 0, 0);
+    rig.at(L - 6);
+    lap_timer_start(&rig.timer, rig.tick, true);
+    ghost_recorder_update(&rec, rig.timer, rig.tick, pose_at(L - 6));
+    CHECK(!rec.recording);
+    f32 s = L - 5;
+    bool recorded_on_out_lap = false;
+    while (s < 2 * L + 1) {
+        rig.at(s);
+        ghost_recorder_update(&rec, rig.timer, rig.tick - 1, pose_at(s));
+        if (rig.timer.out_lap && rec.recording) recorded_on_out_lap = true;
+        s += 1.0f;
+    }
+    CHECK(!recorded_on_out_lap && rec.recording && rec.best.lap_ms == 0);
+    while (s < 3 * L + 1) {
+        rig.at(s);
+        ghost_recorder_update(&rec, rig.timer, rig.tick - 1, pose_at(s));
+        s += 1.0f;
+    }
+    CHECK(rig.timer.laps == 1 && rec.best.lap_ms == rig.timer.last_ms);
+    CHECK(rec.best.world_version == GHOST_WORLD_VERSION && rec.best.track_hash == 77);
+    ghost_recorder_drop(&rec);
+    CHECK(!rec.recording && rec.current.frames.count == 0 && rec.best.lap_ms > 0);
+}
+
+TEST(ghost_world_version_filter) {
+    Ghost g;
+    g.track_hash = 0x1234u;
+    g.car_class = 1;
+    g.handling = 0;
+    g.lap_ms = 60000;
+    for (u32 i = 0; i < 20; i++) g.frames.push(pose_at((f32)i));
+    CHECK(g.world_version == GHOST_WORLD_VERSION);
+    CHECK(ghost_matches(g, 0x1234u, 1, 0));
+    CHECK(!ghost_matches(g, 0x1235u, 1, 0));
+    CHECK(!ghost_matches(g, 0x1234u, 2, 0));
+    CHECK(!ghost_matches(g, 0x1234u, 1, 1));  // a Formula handling ghost never plays in Standard
+    Array<u8> bytes;
+    ghost_write(g, &bytes);
+    Ghost r;
+    CHECK(ghost_read(bytes.data, bytes.count, &r) && r.world_version == GHOST_WORLD_VERSION && r.handling == 0);
+    CHECK(ghost_matches(r, 0x1234u, 1, 0));
+    g.world_version = 0;
+    CHECK(!ghost_matches(g, 0x1234u, 1, 0));
+    // A version 1 file (0.1.7 and older, maybe driven on a flat map) still reads, but never matches.
+    Array<u8> v1;
+    ByteWriter w(&v1);
+    const u8 magic[4] = {'D', 'R', 'G', 'H'};
+    w.bytes(magic, 4);
+    w.u16_(1);
+    w.u32_(0x1234u);
+    w.u8_(1);
+    w.u32_(60000);
+    w.u8_((u8)GHOST_HZ);
+    w.u32_(1);
+    for (int i = 0; i < 9; i++) w.u32_(i == 6 ? 0x3F800000u : 0u);  // rot.w = 1
+    w.u32_(crc32(v1.data, v1.count));
+    CHECK(ghost_read(v1.data, v1.count, &r));
+    CHECK(r.world_version == 0 && r.lap_ms == 60000 && r.frames.count == 1);
+    CHECK(!ghost_matches(r, 0x1234u, 1, 0));
+}
+
+namespace {
+
+// A 1 km circle as a drivable track, the session and an autopilot on it.
+struct SessionRig {
+    DriveTrack track;
+    DriveSession s;
+    Autopilot ap;
+    bool init() {
+        TrackDoc doc;
+        make_circle(&doc, 160, true);
+        if (!drive_track_build(doc, &track)) return false;
+        drive_session_start(&s, &track, Handling::Standard, Assists(), 0);
+        Array<Vec2> line;
+        for (Vec2 p : track.world.pts) {
+            Vec3 wp = track_to_world(p);
+            line.push(Vec2(wp.x, wp.z));
+        }
+        autopilot_init(&ap, line.data, line.count, true, track.world.width, s.car);
+        autopilot_plan(&ap);
+        return true;
+    }
+    u8 run(u32 ticks) {
+        u8 ev = 0;
+        for (u32 i = 0; i < ticks; i++) {
+            CarInput in;
+            if (s.phase == DrivePhase::Running) in = autopilot_drive(&ap, s.state);
+            drive_session_step(&s, in);
+            ev |= s.events;
+        }
+        return ev;
+    }
+};
+
+}  // namespace
+
+TEST(session_out_lap_and_new_lap) {
+    static SessionRig rig;  // large
+    CHECK(rig.init());
+    f32 L = rig.track.world.length;
+    // The countdown, then the out lap from the grid: untimed, no ghost recording.
+    rig.run(DRIVE_GO_TICK + 240);
+    CHECK(rig.s.phase == DrivePhase::Running && rig.s.timer.out_lap && !rig.s.ghost.recording);
+    // New lap: the car rolls from a short way before the line.
+    CHECK(drive_session_new_lap(&rig.s));
+    f32 back = drive_new_lap_distance(rig.track.world);
+    CHECK(back >= 60.0f && back <= 180.0f);
+    CHECK(fabsf(rig.s.pos.s - (L - back)) < 2.0f);
+    f32 v = length(rig.s.state.vel);
+    CHECK(v >= 8.0f && v < car_top_speed(rig.s.car, Handling::Standard));
+    CHECK(rig.s.timer.out_lap && rig.s.timer.laps == 0 && rig.s.state.gear >= 1);
+    // It keeps rolling (no stop) and the line starts lap 1.
+    u8 ev = 0;
+    u32 t = 0;
+    while (rig.s.timer.out_lap && t++ < 120 * 30) ev |= rig.run(1);
+    CHECK(!rig.s.timer.out_lap && (ev & LAP_EVENT_STARTED) && !(ev & LAP_EVENT_COMPLETED));
+    CHECK(t < (u32)(back / 6.0f * 120.0f));  // reached the line at over 6 m/s on average
+    CHECK(rig.s.ghost.recording && rig.s.timer.laps == 0);
+    // A whole timed lap, then New lap in the middle of lap 2: lap 1 stays, nothing invalid.
+    t = 0;
+    while (rig.s.timer.laps < 1 && t++ < 120 * 120) rig.run(1);
+    CHECK(rig.s.timer.laps == 1 && rig.s.timer.last_valid && rig.s.ghost.best.lap_ms == rig.s.timer.last_ms);
+    u32 best = rig.s.timer.best_ms;
+    rig.run(120 * 5);
+    CHECK(drive_session_new_lap(&rig.s));
+    CHECK(rig.s.timer.out_lap && rig.s.timer.laps == 1 && rig.s.timer.best_ms == best && rig.s.timer.lap_valid);
+    CHECK(!rig.s.ghost.recording && rig.s.ghost.best.lap_ms == best);
+    // New lap during the countdown skips it.
+    drive_session_start(&rig.s, &rig.track, Handling::Standard, Assists(), 0);
+    rig.run(10);
+    CHECK(rig.s.phase == DrivePhase::Countdown && drive_session_new_lap(&rig.s));
+    CHECK(rig.s.phase == DrivePhase::Running && rig.s.timer.out_lap);
+}
+
+TEST(session_ghost_fits_world) {
+    static SessionRig rig;
+    CHECK(rig.init());
+    // A ghost driven on this world: frames at the car's height over the road.
+    Ghost g;
+    g.track_hash = rig.track.hash;
+    g.car_class = (u8)rig.track.car;
+    g.lap_ms = 50000;
+    const f32 cog = car_params(rig.track.car).cog_height;
+    for (u32 i = 0; i < 200; i++) {
+        Vec3 p;
+        track_frame(rig.track.world, rig.track.world.length * (f32)i / 200.0f, &p, nullptr, nullptr);
+        GhostFrame f;
+        f.pos = p + Vec3(0, cog, 0);
+        g.frames.push(f);
+    }
+    CHECK(drive_ghost_usable(rig.track, Handling::Standard, g));
+    CHECK(!drive_ghost_usable(rig.track, Handling::FormulaBeta, g));
+    // The same ghost floating 4 m up (a world that changed under it): left out.
+    for (GhostFrame& f : g.frames) f.pos.y += 4.0f;
+    CHECK(!drive_ghost_usable(rig.track, Handling::Standard, g));
+    // ... and an old world version even where the heights happen to fit.
+    for (GhostFrame& f : g.frames) f.pos.y -= 4.0f;
+    g.world_version = 0;
+    CHECK(!drive_ghost_usable(rig.track, Handling::Standard, g));
+    // drive_session_start drops an unusable ghost put there before the start.
+    ghost_copy(g, &rig.s.ghost.best);
+    drive_session_start(&rig.s, &rig.track, Handling::Standard, Assists(), 0);
+    CHECK(rig.s.ghost.best.lap_ms == 0);
+    g.world_version = GHOST_WORLD_VERSION;
+    ghost_copy(g, &rig.s.ghost.best);
+    drive_session_start(&rig.s, &rig.track, Handling::Standard, Assists(), 0);
+    CHECK(rig.s.ghost.best.lap_ms == 50000);
+}
+
+TEST(unlock_code_775544) {
+    auto feed = [](UnlockCode* u, const char* text, f32 t0, f32 step) {
+        bool done = false;
+        for (u32 i = 0; text[i]; i++) done |= unlock_code_feed(u, (u8)text[i], t0 + step * (f32)i);
+        return done;
+    };
+    UnlockCode u;
+    CHECK(feed(&u, "775544", 1.0f, 0.2f));
+    CHECK(u.matched == 0);  // starts over after the code
+    CHECK(!feed(&u, "77554", 10.0f, 0.2f));
+    CHECK(unlock_code_feed(&u, '4', 10.0f + 5 * 0.2f));
+    // Too slow: a gap over a second breaks it.
+    CHECK(!feed(&u, "775544", 20.0f, 1.2f));
+    u = UnlockCode();
+    CHECK(!feed(&u, "775", 30.0f, 0.3f));
+    CHECK(!feed(&u, "544", 31.8f, 0.3f));  // 1.2 s after the 5
+    // Wrong digits, letters and repeats.
+    u = UnlockCode();
+    CHECK(!feed(&u, "775545", 40.0f, 0.1f));
+    u = UnlockCode();
+    CHECK(!feed(&u, "77a5544", 50.0f, 0.1f));
+    u = UnlockCode();
+    CHECK(feed(&u, "7775544", 60.0f, 0.1f));    // an extra 7 at the start still works
+    u = UnlockCode();
+    CHECK(feed(&u, "12775544", 70.0f, 0.1f));   // other digits before it
+    u = UnlockCode();
+    CHECK(feed(&u, "77577775544", 80.0f, 0.1f));
+    // Typed text, several digits in one frame (number row or numpad both arrive as text).
+    u = UnlockCode();
+    CHECK(!unlock_code_feed_text(&u, "775", 3, 90.0f));
+    CHECK(unlock_code_feed_text(&u, "544", 3, 90.5f));
 }

@@ -33,6 +33,8 @@ void ghost_clear(Ghost* g) {
 void ghost_copy(const Ghost& src, Ghost* dst) {
     dst->track_hash = src.track_hash;
     dst->car_class = src.car_class;
+    dst->handling = src.handling;
+    dst->world_version = src.world_version;
     dst->lap_ms = src.lap_ms;
     dst->frames.copy_from(src.frames);
 }
@@ -67,6 +69,8 @@ void ghost_write(const Ghost& g, Array<u8>* out) {
     w.u16_(GHOST_VERSION);
     w.u32_(g.track_hash);
     w.u8_(g.car_class);
+    w.u8_(g.handling);
+    w.u16_(g.world_version);
     w.u32_(g.lap_ms);
     w.u8_((u8)GHOST_HZ);
     w.u32_(g.frames.count);
@@ -93,10 +97,17 @@ bool ghost_read(const u8* data, usize n, Ghost* out) {
     ByteReader r(data, n - 4);
     u8 magic[4];
     if (!r.bytes(magic, 4) || memcmp(magic, MAGIC, 4) != 0) return false;
-    if (r.u16_() != GHOST_VERSION) return false;
+    u16 version = r.u16_();
+    if (version != 1 && version != GHOST_VERSION) return false;
     Ghost g;
     g.track_hash = r.u32_();
     g.car_class = r.u8_();
+    if (version >= 2) {
+        g.handling = r.u8_();
+        g.world_version = r.u16_();
+    } else {
+        g.world_version = 0;  // driven on a world of 0.1.7 or older (maybe a flat one)
+    }
     g.lap_ms = r.u32_();
     u8 hz = r.u8_();
     u32 count = r.u32_();
@@ -130,14 +141,26 @@ u32 ghost_track_hash(const TrackDoc& doc) {
     return crc32(code.c_str(), code.len());
 }
 
-void ghost_recorder_init(GhostRecorder* r, u32 track_hash, u8 car_class) {
+bool ghost_matches(const Ghost& g, u32 track_hash, u8 car_class, u8 handling) {
+    return g.lap_ms > 0 && g.frames.count > 0 && g.track_hash == track_hash && g.car_class == car_class &&
+           g.handling == handling && g.world_version == GHOST_WORLD_VERSION;
+}
+
+void ghost_recorder_init(GhostRecorder* r, u32 track_hash, u8 car_class, u8 handling) {
     ghost_clear(&r->current);
     ghost_clear(&r->best);
     r->current.track_hash = r->best.track_hash = track_hash;
     r->current.car_class = r->best.car_class = car_class;
+    r->current.handling = r->best.handling = handling;
+    r->current.world_version = r->best.world_version = GHOST_WORLD_VERSION;
     r->recording = false;
     r->lap_start_tick = 0;
     r->best_changed = false;
+}
+
+void ghost_recorder_drop(GhostRecorder* r) {
+    r->recording = false;
+    ghost_clear(&r->current);
 }
 
 void ghost_recorder_update(GhostRecorder* r, const LapTimer& timer, u32 tick, const GhostFrame& pose) {
@@ -151,6 +174,8 @@ void ghost_recorder_update(GhostRecorder* r, const LapTimer& timer, u32 tick, co
             if (timer.last_valid && better && r->current.frames.count) {
                 r->current.track_hash = r->best.track_hash;
                 r->current.car_class = r->best.car_class;
+                r->current.handling = r->best.handling;
+                r->current.world_version = r->best.world_version;
                 ghost_copy(r->current, &r->best);
                 r->best_changed = true;
             }
@@ -160,7 +185,7 @@ void ghost_recorder_update(GhostRecorder* r, const LapTimer& timer, u32 tick, co
     }
     if (timer.events & LAP_EVENT_STARTED) {
         ghost_clear(&r->current);
-        r->recording = true;
+        r->recording = !timer.out_lap;  // the out lap is never a ghost
         r->lap_start_tick = tick;
     }
     if (!r->recording) return;

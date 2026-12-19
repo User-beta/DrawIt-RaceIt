@@ -79,10 +79,85 @@ void drive_session_start(DriveSession* s, DriveTrack* track, Handling h, const A
     s->timer = LapTimer();
     lap_timer_init(&s->timer, track->world);
     // Keep a best ghost loaded before the start (the caller may have put one in ghost.best).
+    // Only a ghost of this track, class, handling and world version (drive_ghost_usable).
     Ghost keep;
     ghost_copy(s->ghost.best, &keep);
-    ghost_recorder_init(&s->ghost, track->hash, (u8)s->car);
-    if (keep.lap_ms > 0 && keep.track_hash == track->hash && keep.car_class == (u8)s->car) ghost_copy(keep, &s->ghost.best);
+    ghost_recorder_init(&s->ghost, track->hash, (u8)s->car, (u8)h);
+    if (drive_ghost_usable(*track, h, keep)) ghost_copy(keep, &s->ghost.best);
+}
+
+bool drive_ghost_usable(const DriveTrack& track, Handling h, const Ghost& g) {
+    if (!ghost_matches(g, track.hash, (u8)track.car, (u8)h)) return false;
+    if (!track.ground.sample) return true;
+    const f32 cog = car_params(track.car).cog_height;
+    u32 sampled = 0, off = 0;
+    for (u32 i = 0; i < g.frames.count; i += 8) {
+        const Vec3 p = g.frames[i].pos;
+        GroundHit gh;
+        if (!track.ground.sample(track.ground.user, p, &gh) || !isfinite(gh.height)) continue;
+        sampled++;
+        if (fabsf(p.y - cog - gh.height) > 1.5f) off++;
+    }
+    return off * 4 <= sampled;
+}
+
+f32 drive_new_lap_distance(const TrackWorld& w) { return Clamp(w.length * 0.08f, 60.0f, 180.0f); }
+
+f32 drive_new_lap_speed(const TrackWorld& w, CarClass c, Handling h, f32 s_from, f32 s_to) {
+    const f32 step = 5.0f, span = 10.0f;  // curvature from the heading change over 10 m
+    f32 v = car_top_speed(c, h) * 0.8f;
+    for (f32 sd = s_from; sd <= s_to; sd += step) {
+        Vec3 f0, f1;
+        track_frame(w, sd, nullptr, &f0, nullptr);
+        track_frame(w, sd + span, nullptr, &f1, nullptr);
+        f32 turn = fabsf(atan2f(f0.x * f1.z - f0.z * f1.x, f0.x * f1.x + f0.z * f1.z));
+        f32 k = turn / span;
+        if (k < 1e-4f) continue;
+        // Cornering speed with a margin (two passes: the grip grows with downforce, i.e. with speed).
+        f32 vc = 30.0f;
+        for (int it = 0; it < 2; it++) vc = sqrtf(car_max_lateral_accel(c, h, vc) * 0.8f / k);
+        f32 brake = car_max_brake_decel(c, h, vc) * 0.6f;
+        v = Min(v, sqrtf(vc * vc + 2.0f * brake * (sd - s_from)));
+    }
+    return Max(v, 8.0f);
+}
+
+bool drive_session_new_lap(DriveSession* s) {
+    const TrackWorld& w = s->track->world;
+    if (!w.closed || w.length <= 0.0f || s->phase == DrivePhase::Finished) return false;
+    if (s->phase == DrivePhase::Countdown) s->phase = DrivePhase::Running;  // no start lights now
+    const f32 back = drive_new_lap_distance(w);
+    const f32 sd = w.length - back;
+    Vec3 p, fwd, right;
+    track_frame(w, sd, &p, &fwd, &right);
+    u32 tick = s->state.tick;
+    car_reset(&s->state, s->car, p, atan2f(fwd.x, fwd.z), s->track->ground);
+    s->state.tick = tick;
+    // Rolling: the body and the wheels at the speed, in the lowest gear that is not near the shift.
+    const CarParams& cp = car_params(s->car);
+    f32 v = drive_new_lap_speed(w, s->car, s->handling, sd, w.length + 60.0f);
+    s->state.vel = car_forward(s->state) * v;
+    s->state.speed_kmh = v * 3.6f;
+    for (u32 i = 0; i < 4; i++) s->state.wheel[i].spin_rate = v / (i < 2 ? cp.wheel_radius_front : cp.wheel_radius_rear);
+    const f32 rpm_per_rads = 60.0f / TAU;
+    i32 gear = (i32)cp.gear_count;
+    for (u32 g = 1; g <= cp.gear_count; g++) {
+        f32 rpm = v / cp.wheel_radius_rear * cp.gear_ratio[g - 1] * rpm_per_rads;
+        if (rpm <= cp.upshift_rpm * 0.9f) {
+            gear = (i32)g;
+            break;
+        }
+    }
+    s->state.gear = gear;
+    s->state.rpm = Clamp(v / cp.wheel_radius_rear * cp.gear_ratio[gear - 1] * rpm_per_rads, cp.idle_rpm, cp.limiter_rpm);
+    s->prev = s->state;
+    s->pos = track_locate(w, s->state.pos, TRACK_NO_HINT);
+    s->upside_ticks = 0;
+    s->launch_rev = 0;
+    s->launch_cut = 0;
+    lap_timer_new_lap(&s->timer, s->tick, s->pos.s);
+    ghost_recorder_drop(&s->ghost);
+    return true;
 }
 
 void drive_session_reset_car(DriveSession* s) {
@@ -101,7 +176,7 @@ void drive_session_reset_car(DriveSession* s) {
     s->pos = track_locate(w, s->state.pos, tp.index);
     s->upside_ticks = 0;
     s->resets++;
-    if (s->timer.state == LapState::Running) s->timer.lap_valid = false;
+    if (s->timer.state == LapState::Running && !s->timer.out_lap) s->timer.lap_valid = false;
 }
 
 void drive_session_step(DriveSession* s, const CarInput& input) {
@@ -118,7 +193,7 @@ void drive_session_step(DriveSession* s, const CarInput& input) {
         }
         if (s->tick < DRIVE_GO_TICK) return;
         s->phase = DrivePhase::Running;
-        lap_timer_start(&s->timer, s->tick);
+        lap_timer_start(&s->timer, s->tick, s->track->world.closed);  // loops: the out lap
         if (standard) car_launch(&s->state, car_launch_quality(s->launch_rev, s->assists.traction));
     }
 

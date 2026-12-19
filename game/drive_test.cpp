@@ -15,6 +15,8 @@
 //   auto <from> <to>                                      the autopilot drives
 // --poslog writes the car's track position ten times a second (and at every lap event).
 //
+// Loops start with the untimed out lap (drive_session.h); --laps counts the timed laps after it.
+//
 // Exit code 0 when every lap (or the rally stage) was completed, 1 when not, 2 on bad arguments.
 #include "drive_test.h"
 
@@ -235,8 +237,9 @@ bool drive_test_command_line(const AppArgs& args, i32* exit_code) {
         }
         rep.append(str_format("elevation %.1f..%.1f m, %u crossings\n", (f64)lo, (f64)hi, track.world.levels.count).str());
     }
-    // Generous limit: an average of 15 m/s plus a minute.
-    u32 max_ticks = (u32)(((f32)laps * track.world.length / 15.0f + 60.0f) * (f32)TIMING_TICK_HZ);
+    // Generous limit: an average of 15 m/s plus a minute (loops: the out lap as well).
+    u32 driven = laps + (track.world.closed ? 1u : 0u);
+    u32 max_ticks = (u32)(((f32)driven * track.world.length / 15.0f + 60.0f) * (f32)TIMING_TICK_HZ);
     if (args.has("--max-seconds")) max_ticks = DRIVE_GO_TICK + seconds_to_ticks(atof(StrBuf(args.value("--max-seconds")).c_str()));
     u32 completed = 0;
     u32 nan_tick = 0;
@@ -268,6 +271,9 @@ bool drive_test_command_line(const AppArgs& args, i32* exit_code) {
                            c.wall_contact ? 1 : 0, c.wheels_on_ground, (u32)s.events);
         }
         if (want_telemetry && s.phase != DrivePhase::Countdown) car_telemetry_row(s.state, in, &telemetry);
+        if ((s.events & LAP_EVENT_STARTED) && !(s.events & LAP_EVENT_COMPLETED) && !s.timer.out_lap && s.timer.laps == 0 &&
+            track.world.closed)
+            rep.append(str_format("out lap done %.2f s\n", (f64)(s.tick - DRIVE_GO_TICK) / TIMING_TICK_HZ).str());
         if (s.events & LAP_EVENT_COMPLETED) {
             completed++;
             if ((f32)s.timer.last_ms < track.world.length / 120.0f * 1000.0f) impossible = true;
