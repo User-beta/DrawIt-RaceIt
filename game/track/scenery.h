@@ -169,6 +169,12 @@ struct Scenery {
     f32 wood_width = 1.0f;
     bool clumped = false;             // trees on open land stand in copses (landscape preset)
     u32 wood_leaf_seed = 0;
+    // Landscape file (landscape.h): its tree species (empty: the built-in kinds), how many trees, their
+    // size and the leaves' colour (a factor on every tree's tint; 1 = as built in).
+    Array<LandscapeSpecies> species;
+    f32 tree_density = 1.0f;
+    f32 tree_height = 1.0f;
+    Vec3 crown_tint = Vec3(1, 1, 1);
 
     // Statistics (tests, log).
     u32 dropped_buildings = 0;        // footprints that reached into the corridor or a structure

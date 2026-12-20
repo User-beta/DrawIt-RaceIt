@@ -21,6 +21,8 @@ cbuffer Frame : register(b0) {
     float4 cascade_texel;
     float4 shadow_params;
     float4 canopy;          // x where the woods' canopy starts to rise, y where it is full, z height (m)
+    float4 canopy_color;    // rgb: the far woods' average colour (linear), w 1 = use it
+    float4 water_color;     // rgb: deep water (linear), w 1 = use it
 };
 
 struct PSIn {

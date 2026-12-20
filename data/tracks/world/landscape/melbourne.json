@@ -1,0 +1,59 @@
+{
+  "region": "Albert Park, inner Melbourne (Port Phillip Bay)",
+  "ground": {
+    "grass": [72, 96, 36],
+    "meadow": [94, 98, 46],
+    "field": [112, 102, 56],
+    "forest_floor": [72, 60, 38],
+    "scrub": [78, 84, 48],
+    "sand": [156, 138, 100],
+    "rock": [72, 70, 68],
+    "urban": [90, 88, 80],
+    "untagged": "urban"
+  },
+  "trees": {
+    "species": [
+      {"kind": "eucalyptus", "share": 0.42},
+      {"kind": "oak", "share": 0.24},
+      {"kind": "plane", "share": 0.17},
+      {"kind": "palm", "share": 0.11},
+      {"kind": "poplar", "share": 0.04},
+      {"kind": "cypress", "share": 0.02}
+    ],
+    "density": 1.15,
+    "height": 1.1,
+    "clumped": false
+  },
+  "canopy": {
+    "near": [64, 84, 50],
+    "far": [54, 68, 44]
+  },
+  "buildings": {
+    "walls": [
+      [156, 84, 62],
+      [218, 208, 186],
+      [234, 231, 222],
+      [150, 150, 146],
+      [194, 156, 114],
+      [84, 84, 88],
+      [104, 122, 140],
+      [176, 104, 80]
+    ],
+    "roofs": [
+      [150, 153, 152],
+      [72, 74, 78],
+      [168, 86, 58],
+      [80, 84, 92],
+      [122, 122, 120]
+    ],
+    "roof_style": "mixed",
+    "pitched_share": 0.62,
+    "height_scale": 1.0
+  },
+  "haze": {
+    "density": 0.00013,
+    "color": [200, 214, 230]
+  },
+  "water": [34, 56, 64],
+  "sky_tint": [245, 250, 255]
+}

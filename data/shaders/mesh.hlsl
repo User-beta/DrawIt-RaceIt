@@ -21,6 +21,8 @@ cbuffer Frame : register(b0) {
     float4 cascade_texel;   // xyz world size of one shadow texel per cascade, w = time in seconds (water)
     float4 shadow_params;   // x cascade count, y 1 / shadow map size, z 1 / cascade count (atlas)
     float4 canopy;          // x where the woods' canopy starts to rise, y where it is full, z height (m)
+    float4 canopy_color;    // rgb: the far woods' average colour (linear), w 1 = use it
+    float4 water_color;     // rgb: deep water (linear), w 1 = use it
 };
 
 cbuffer Draw : register(b1) {
@@ -219,12 +221,18 @@ float4 ps_main(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
         float wg = saturate(1.0 - b.r - b.g - b.b);
         base = base * wg + d * b.r + gv * b.g + a * b.b;
     }
-    base *= i.color.rgb;
+    // Terrain colours are stored at a third of their linear value (terrain_mesh.cpp TERRAIN_GAIN_LIN).
+    base *= i.color.rgb * (terrain ? 3.0 : 1.0);
     if (terrain && i.uv.x > 0.0) {
         // The canopy of far woods: dark crowns with lighter tops and gaps between them; needle trees
         // darker and bluer than broad leaves.
         float m = vnoise(i.world.xz * 0.085) * 0.55 + vnoise(i.world.xz * 0.29 + 5.0) * 0.45;
         float3 broad = float3(0.075, 0.140, 0.030), needle = float3(0.030, 0.062, 0.026);
+        if (canopy_color.w > 0.0) {
+            // The landscape's own colour: broad leaves a little lighter than needles.
+            broad = canopy_color.rgb * 1.25;
+            needle = canopy_color.rgb * 0.8;
+        }
         // Stands of a few hundred metres: lighter beech among the spruce, darker and brighter patches.
         float st = vnoise(i.world.xz * 0.0065 + 3.0);
         float needles = saturate(i.uv.y + (st - 0.5) * 0.9);
@@ -301,7 +309,7 @@ float4 ps_main(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
         float fres = 0.02 + 0.98 * pow(1.0 - wv, 5.0);
         float3 wr = reflect(-v, wn);
         float3 env = sky_color(normalize(float3(wr.x, max(wr.y, 0.02), wr.z)), false);
-        float3 deep = float3(0.010, 0.030, 0.040) * (ambient_sky.rgb * 1.6 + sun_color.rgb * 0.12 * sh);
+        float3 deep = (water_color.w > 0.0 ? water_color.rgb : float3(0.010, 0.030, 0.040)) * (ambient_sky.rgb * 1.6 + sun_color.rgb * 0.12 * sh);
         float3 wcol = lerp(deep, env, saturate(fres * 0.9 + 0.08));
         float glint = pow(saturate(dot(normalize(l + v), wn)), 300.0) * 4.0 * sh * near_w;
         wcol += sun_color.rgb * glint;

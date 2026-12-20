@@ -77,6 +77,9 @@ struct Environment {
     // Far woods: terrain vertices in woods (MeshVertex::u) rise into a canopy of this height between
     // canopy_near and canopy_far metres from the camera (where the instanced trees end). 0 = off.
     f32 canopy_near = 0.0f, canopy_far = 0.0f, canopy_height = 20.0f;
+    // The far woods' average colour and the colour of deep water (linear; 0 = the shader's own).
+    Vec3 canopy_color = Vec3(0, 0, 0);
+    Vec3 water_color = Vec3(0, 0, 0);
 };
 
 void init(Quality q);

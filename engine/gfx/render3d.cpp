@@ -37,6 +37,8 @@ struct FrameConstants {
     Vec4 cascade_texel;
     Vec4 shadow_params;
     Vec4 canopy;  // x where the woods' canopy starts to rise, y where it is full, z its height (metres)
+    Vec4 canopy_color;  // rgb linear, w 1 = use it (else the shader's greens)
+    Vec4 water_color;   // rgb linear, w 1 = use it
 };
 
 // Must match the Draw block in mesh.hlsl and shadow.hlsl.
@@ -1023,6 +1025,8 @@ void end_frame() {
     fc.cascade_texel = Vec4(nc > 0 ? cs[0].texel : 0, nc > 1 ? cs[1].texel : 0, nc > 2 ? cs[2].texel : 0, e.time);
     fc.shadow_params = Vec4((f32)nc, 1.0f / (f32)SHADOW_SIZE, nc ? 1.0f / (f32)nc : 1.0f, 0.0f);
     fc.canopy = Vec4(e.canopy_near, Max(e.canopy_far, e.canopy_near + 1.0f), e.canopy_near > 0.0f ? e.canopy_height : 0.0f, 0.0f);
+    fc.canopy_color = Vec4(e.canopy_color, e.canopy_color.x + e.canopy_color.y + e.canopy_color.z > 0.0f ? 1.0f : 0.0f);
+    fc.water_color = Vec4(e.water_color, e.water_color.x + e.water_color.y + e.water_color.z > 0.0f ? 1.0f : 0.0f);
     gfx::buffer_update(g.frame_cb, &fc, sizeof(fc));
 
     // ---- Opaque scene, sky, see-through meshes (linear HDR, multisampled)

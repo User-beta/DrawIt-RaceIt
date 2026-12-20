@@ -1269,6 +1269,19 @@ void screen_drive(Rect area) {
     if (g.track.world.terrain.mode == TerrainMode::Real && g.track.world.terrain.landscape == TerrainLandscape::ForestHills)
         env.fog_density = 0.00011f;
     env.fog_height_falloff = 1.0f / 450.0f;  // ... thicker in the valleys, thinner up high
+    // The circuit's landscape file: haze, sky, far woods and water.
+    if (g.track.world.terrain.mode == TerrainMode::Real && g.track.detail.landscape.valid) {
+        const Landscape& l = g.track.detail.landscape;
+        if (l.haze_density > 0.0f) env.fog_density = l.haze_density;
+        if (l.has_haze_color) env.sky_horizon = landscape_to_linear(l.haze_color);
+        if (l.has_sky_tint) {
+            Vec3 k = landscape_to_linear(l.sky_tint);
+            env.sky_zenith = Vec3(env.sky_zenith.x * k.x, env.sky_zenith.y * k.y, env.sky_zenith.z * k.z);
+            env.sky_horizon = Vec3(env.sky_horizon.x * k.x, env.sky_horizon.y * k.y, env.sky_horizon.z * k.z);
+        }
+        if (l.has_canopy_far) env.canopy_color = landscape_to_linear(l.canopy_far);
+        if (l.has_water) env.water_color = landscape_to_linear(l.water);
+    }
     // Far woods: the terrain's canopy takes over where the instanced trees end.
     scenery_view_canopy((SceneryDensity)Clamp(settings().scenery, 0, 2), &env.canopy_near, &env.canopy_far);
     env.canopy_height = 19.0f;

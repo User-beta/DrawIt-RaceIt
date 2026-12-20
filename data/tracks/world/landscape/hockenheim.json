@@ -1,0 +1,38 @@
+{
+  "region": "Hockenheimer Hardt, Upper Rhine plain (July)",
+  "ground": {
+    "grass": [66, 90, 33],
+    "meadow": [80, 92, 37],
+    "field": [112, 104, 58],
+    "forest_floor": [72, 60, 36],
+    "scrub": [80, 86, 38],
+    "sand": [172, 152, 112],
+    "rock": [126, 118, 104],
+    "urban": [94, 96, 80],
+    "untagged": "meadow"
+  },
+  "trees": {
+    "species": [
+      {"kind": "pine", "share": 0.55},
+      {"kind": "oak", "share": 0.15},
+      {"kind": "beech", "share": 0.11},
+      {"kind": "birch", "share": 0.07},
+      {"kind": "maple", "share": 0.05},
+      {"kind": "poplar", "share": 0.05},
+      {"kind": "spruce", "share": 0.02}
+    ],
+    "density": 0.95,
+    "height": 1.0,
+    "clumped": true
+  },
+  "canopy": { "near": [54, 72, 34], "far": [40, 54, 28] },
+  "buildings": {
+    "walls": [[236, 230, 214], [228, 214, 182], [240, 238, 232], [222, 200, 160], [214, 206, 192], [200, 172, 136], [226, 222, 210]],
+    "roofs": [[150, 72, 50], [128, 62, 46], [104, 66, 52], [164, 88, 62], [76, 74, 78], [96, 92, 92]],
+    "roof_style": "mixed",
+    "pitched_share": 0.75,
+    "height_scale": 1.1
+  },
+  "haze": { "density": 0.00022, "color": [202, 214, 228] },
+  "water": [40, 62, 58]
+}

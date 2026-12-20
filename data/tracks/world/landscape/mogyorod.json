@@ -1,0 +1,188 @@
+{
+  "region": "Godollo Hills east of Budapest, sandy loess slopes, oak and locust woods (late July)",
+  "ground": {
+    "grass": [
+      70,
+      96,
+      30
+    ],
+    "meadow": [
+      92,
+      102,
+      40
+    ],
+    "field": [
+      122,
+      112,
+      58
+    ],
+    "forest_floor": [
+      60,
+      50,
+      28
+    ],
+    "scrub": [
+      80,
+      86,
+      36
+    ],
+    "sand": [
+      166,
+      146,
+      106
+    ],
+    "rock": [
+      138,
+      126,
+      102
+    ],
+    "urban": [
+      84,
+      90,
+      56
+    ],
+    "untagged": "meadow"
+  },
+  "trees": {
+    "species": [
+      {
+        "kind": "oak",
+        "share": 0.46
+      },
+      {
+        "kind": "pine",
+        "share": 0.14
+      },
+      {
+        "kind": "poplar",
+        "share": 0.1
+      },
+      {
+        "kind": "birch",
+        "share": 0.08
+      },
+      {
+        "kind": "maple",
+        "share": 0.08
+      },
+      {
+        "kind": "acacia",
+        "share": 0.06
+      },
+      {
+        "kind": "beech",
+        "share": 0.02
+      },
+      {
+        "kind": "scrub",
+        "share": 0.06
+      }
+    ],
+    "density": 0.85,
+    "height": 0.9,
+    "clumped": true
+  },
+  "canopy": {
+    "near": [
+      60,
+      82,
+      36
+    ],
+    "far": [
+      42,
+      58,
+      28
+    ]
+  },
+  "buildings": {
+    "walls": [
+      [
+        236,
+        232,
+        220
+      ],
+      [
+        232,
+        222,
+        196
+      ],
+      [
+        228,
+        212,
+        170
+      ],
+      [
+        214,
+        206,
+        190
+      ],
+      [
+        226,
+        204,
+        176
+      ],
+      [
+        200,
+        196,
+        186
+      ],
+      [
+        238,
+        226,
+        200
+      ]
+    ],
+    "roofs": [
+      [
+        150,
+        70,
+        46
+      ],
+      [
+        124,
+        58,
+        42
+      ],
+      [
+        104,
+        52,
+        40
+      ],
+      [
+        86,
+        70,
+        62
+      ],
+      [
+        70,
+        70,
+        74
+      ],
+      [
+        160,
+        92,
+        62
+      ]
+    ],
+    "roof_style": "pitched",
+    "height_scale": 1.0
+  },
+  "haze": {
+    "density": 0.00022,
+    "color": [
+      210,
+      220,
+      232
+    ]
+  },
+  "water": [
+    40,
+    62,
+    52
+  ],
+  "sky_tint": [
+    255,
+    252,
+    246
+  ]
+}

@@ -1,5 +1,13 @@
 # Release notes
 
+## DrawIt-RaceIt 0.1.9
+
+- What's new: after each update a small popup shows what the new version brought.
+- Update log: every version and what it brought, from the title screen (click the version line) or Settings > About.
+- 28 more real circuits now have their real surroundings for several kilometres around the track, and the look of their region: desert at Sakhir, Lusail and Abu Dhabi, forest at Spa, alpine hills at the Red Bull Ring, the city and the sea at Monaco, Baku, Singapore and Las Vegas, and more.
+- Each circuit's regional look (ground, trees, buildings, roofs, haze, water) now comes from its own data file.
+- Zandvoort, Madrid, Le Mans and Le Castellet follow in the next version.
+
 ## DrawIt-RaceIt 0.1.8
 
 - Out lap: you start on the grid behind the line and the first lap is an untimed out lap. Timing starts when you first cross the line.

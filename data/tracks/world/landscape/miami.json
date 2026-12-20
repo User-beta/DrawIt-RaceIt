@@ -1,0 +1,37 @@
+{
+  "region": "South Florida suburbs (Miami Gardens)",
+  "ground": {
+    "grass": [62, 96, 32],
+    "meadow": [80, 100, 42],
+    "field": [104, 106, 56],
+    "forest_floor": [64, 60, 36],
+    "scrub": [88, 92, 48],
+    "sand": [196, 188, 160],
+    "rock": [176, 168, 146],
+    "urban": [80, 96, 54],
+    "untagged": "urban"
+  },
+  "trees": {
+    "species": [
+      {"kind": "palm", "share": 0.50},
+      {"kind": "oak", "share": 0.28},
+      {"kind": "olive", "share": 0.10},
+      {"kind": "pine", "share": 0.04},
+      {"kind": "scrub", "share": 0.08}
+    ],
+    "density": 2.2,
+    "height": 0.9,
+    "clumped": false
+  },
+  "canopy": { "near": [54, 86, 40], "far": [66, 92, 58] },
+  "buildings": {
+    "walls": [[240, 238, 230], [236, 226, 200], [238, 224, 172], [232, 202, 176], [196, 214, 220], [204, 222, 200], [210, 208, 202], [228, 190, 176]],
+    "roofs": [[226, 224, 216], [126, 126, 124], [172, 170, 164], [182, 102, 68], [204, 166, 126], [100, 86, 74]],
+    "roof_style": "mixed",
+    "pitched_share": 0.6,
+    "height_scale": 0.9
+  },
+  "haze": { "density": 0.00019, "color": [206, 220, 232] },
+  "water": [38, 72, 70],
+  "sky_tint": [240, 248, 255]
+}

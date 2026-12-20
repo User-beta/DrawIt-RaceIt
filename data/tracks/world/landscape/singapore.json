@@ -1,0 +1,44 @@
+{
+  "region": "Singapore, Marina Bay tropical garden city",
+  "note": "Marina Bay Street Circuit, Singapore: a street circuit on flat reclaimed land (0..15 m) round the Padang, the Civic District, Esplanade and Marina Bay, with the CBD skyscrapers (Raffles Place, Marina Bay Financial Centre), Marina Bay Sands and Gardens by the Bay across the water; the only rises nearby are Fort Canning Hill (about 48 m) and Pearl's Hill, Mount Faber further west. Equatorial rainforest climate: always green, humid, hazy. The 'city in a garden': lush, dark, broad roadside shade trees in rows and on lawns - rain trees (Samanea saman, wide umbrella crowns; heritage rows along Connaught Drive and Esplanade Park), angsana, yellow flame, tembusu, trumpet and sea-apple trees - with royal, sealing-wax and coconut palms, frangipani and dense shrub beds; vivid green cow-grass lawns (the Padang), red-brown laterite soil, pale reclaimed sand at Marina East. Buildings: glass-and-steel towers in blue-grey, green-grey and silver, white and cream concrete offices and HDB-style blocks, white neoclassical colonial buildings with grey domes or red tile roofs, and pastel shophouses with orange-terracotta pitched tile roofs; most roofs flat. Marina Reservoir and the Singapore Strait are dull grey-green. The race is held at night under floodlights; this file gives the daytime look (the game has no night). Sources: OpenStreetMap, Copernicus DEM, NParks (Know our Trees; Civic District tree trail; Our streetside companions), Wikipedia (Marina Bay Street Circuit; Geography of Singapore).",
+  "ground": {
+    "grass": [58, 104, 28],
+    "meadow": [62, 104, 32],
+    "field": [70, 100, 36],
+    "forest_floor": [52, 52, 26],
+    "scrub": [56, 88, 30],
+    "sand": [178, 164, 134],
+    "rock": [128, 100, 78],
+    "urban": [88, 102, 74],
+    "untagged": "urban"
+  },
+  "trees": {
+    "species": [
+      {"kind": "oak", "share": 0.34},
+      {"kind": "plane", "share": 0.18},
+      {"kind": "maple", "share": 0.1},
+      {"kind": "palm", "share": 0.26},
+      {"kind": "scrub", "share": 0.12}
+    ],
+    "density": 1.9,
+    "height": 1.25,
+    "clumped": false
+  },
+  "canopy": {
+    "near": [42, 82, 30],
+    "far": [44, 76, 38]
+  },
+  "buildings": {
+    "walls": [[236, 236, 230], [214, 220, 222], [150, 170, 182], [120, 146, 150], [190, 196, 198], [232, 222, 196], [226, 196, 170], [200, 220, 206]],
+    "roofs": [[186, 96, 58], [170, 84, 52], [150, 150, 148], [120, 120, 118], [198, 112, 70]],
+    "roof_style": "mixed",
+    "pitched_share": 0.12,
+    "height_scale": 2.5
+  },
+  "haze": {
+    "density": 0.00026,
+    "color": [204, 212, 218]
+  },
+  "water": [28, 56, 56],
+  "sky_tint": [238, 244, 250]
+}

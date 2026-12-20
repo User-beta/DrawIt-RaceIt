@@ -179,6 +179,11 @@ TerrainLand preset_land(const TrackTerrain& t, Vec2 q, f32 slope, f32 track_dist
             if (slope > 0.30f || n1 > 0.56f) return TerrainLand::Scrub;
             return n2 > 0.62f ? TerrainLand::Farmland : TerrainLand::Grass;
         case TerrainLandscape::Desert: return n2 > 0.76f ? TerrainLand::Scrub : TerrainLand::Sand;
+        case TerrainLandscape::Urban:
+            // Town: houses and gardens, works and yards in blocks, parks and verges between.
+            if (n1 > 0.62f) return TerrainLand::Industrial;
+            if (n2 < 0.30f) return TerrainLand::Grass;
+            return TerrainLand::Residential;
         case TerrainLandscape::Tropical:
             if (track_dist > 250.0f && n1 > 0.56f) {
                 if (leaf) *leaf = 2;
@@ -321,6 +326,30 @@ TerrainLandscape terrain_landscape_for(const CircuitDetail* d) {
     return TerrainLandscape::Temperate;
 }
 
+void terrain_apply_landscape(TrackTerrain* t, const Landscape& l) {
+    switch (l.untagged) {
+        case LandscapeUntagged::Forest: t->landscape = TerrainLandscape::ForestHills; break;
+        case LandscapeUntagged::Meadow: t->landscape = TerrainLandscape::Temperate; break;
+        case LandscapeUntagged::Grass: t->landscape = TerrainLandscape::Tropical; break;  // grass, meadows, a few woods
+        case LandscapeUntagged::Scrub: t->landscape = TerrainLandscape::Mediterranean; break;
+        case LandscapeUntagged::Sand: t->landscape = TerrainLandscape::Desert; break;
+        case LandscapeUntagged::Urban: t->landscape = TerrainLandscape::Urban; break;
+        default: break;
+    }
+    if (l.species.count) {
+        f32 needle = 0, trees = 0;
+        for (const LandscapeSpecies& s : l.species) {
+            bool n = s.kind == TreeSpecies::Spruce || s.kind == TreeSpecies::Fir || s.kind == TreeSpecies::Pine ||
+                     s.kind == TreeSpecies::Cypress;
+            bool tree = s.kind != TreeSpecies::Scrub && s.kind != TreeSpecies::Cactus;
+            if (n) needle += s.share;
+            if (tree) trees += s.share;
+        }
+        if (trees > 0.0f) t->needle_share = needle / trees;
+    }
+    terrain_set_ground_colors(t, l);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Building
 
@@ -341,6 +370,7 @@ void terrain_setup_base(TrackTerrain* t, TerrainMode mode, u32 seed, Vec2 bmin, 
         t->grid_h.copy_from(d->grid_h);
         remove_canopy(t, *d);
         t->landscape = terrain_landscape_for(d);
+        if (d->landscape.valid) terrain_apply_landscape(t, d->landscape);
         if (d->has_wide && d->wide_h.count) {
             t->wide_origin = d->wide_grid_origin;
             t->wide_step = d->wide_grid_step;

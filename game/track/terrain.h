@@ -44,6 +44,7 @@ enum class TerrainLandscape : u8 {
     Mediterranean,  // dry grass and scrub, some pines
     Desert,         // sand and a little scrub
     Tropical,       // lush grass and woods
+    Urban,          // houses, yards and works with some grass between (landscape files: "untagged": "urban")
 };
 
 // Land-use classes for texturing (terrain_mesh.cpp maps them to textures and tints).
@@ -95,6 +96,14 @@ struct TrackTerrain {
     // frame): wide-surroundings classes where known, else the preset's default. Leaf: 0 none, 1 needle,
     // 2 broad, 3 mixed (woods only).
     TerrainLandscape landscape = TerrainLandscape::Temperate;
+    // Landscape file (landscape.h): ground colours as tints of the textures (sRGB 0..1, bit per
+    // TerrainLand in ground_set; terrain_set_ground_colors) and the share of needle trees in the woods
+    // (< 0: the preset's).
+    u32 ground_set = 0;
+    Vec3 ground_tint[(int)TerrainLand::Count];
+    f32 ground_dirt[(int)TerrainLand::Count] = {};    // dirt and gravel texture weights that reach the colour
+    f32 ground_gravel[(int)TerrainLand::Count] = {};  // (with ground_set)
+    f32 needle_share = -1;
     Vec2 coarse_origin;
     f32 coarse_cell = 25;
     i32 coarse_w = 0, coarse_h = 0;
@@ -123,6 +132,14 @@ u8 terrain_leaf(const TrackTerrain& t, Vec2 q);
 // The landscape preset of a real circuit (its id first: the Nordschleife and the Nurburgring GP circuit
 // are Eifel forest, Francorchamps the Ardennes; else from the latitude and longitude).
 TerrainLandscape terrain_landscape_for(const CircuitDetail* d);
+// The circuit's landscape file over the preset: what untagged land is, the ground colours and the woods'
+// needle share (terrain_setup_base calls it for real circuits).
+void terrain_apply_landscape(TrackTerrain* t, const Landscape& l);
+// Ground colours of a landscape file -> texture tints (terrain_mesh.cpp: it knows the textures' mix).
+void terrain_set_ground_colors(TrackTerrain* t, const Landscape& l);
+// The average colour a land class shows (sRGB 0..1: its textures times its tint) under the terrain's
+// landscape; what a landscape file's "ground" colours describe.
+Vec3 terrain_ground_color(const TrackTerrain& t, TerrainLand c);
 
 // Value noise in 0..1 (seeded, deterministic) and fractal sums; shared with scenery placement.
 f32 terrain_noise(u32 seed, Vec2 p);

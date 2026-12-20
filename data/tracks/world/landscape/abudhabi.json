@@ -1,0 +1,37 @@
+{
+  "region": "Yas Island coast, Abu Dhabi",
+  "note": "Yas Marina Circuit on Yas Island, a flat (0-10 m) island of reclaimed sand and coastal sabkha on the Gulf north-east of Abu Dhabi city. Bare pale sand on the undeveloped plots, laid lawns, irrigated verges and the Yas Links fairways elsewhere; grey mangroves (Avicennia marina) fringe the island's shallow channels and the Saadiyat/Eastern Mangroves to the south and west; turquoise-green shallow water in the marina and lagoons. Planted trees are mostly date palms and Washingtonia fan palms, with Indian almond, ghaf and neem, and clipped Conocarpus hedges along the roads. Buildings are flat-roofed: white, cream and sand-coloured mid-rise apartments (Ansam, Water's Edge, Yas Bay), villa districts (Yas Acres, West Yas), the hotels on the track (W Abu Dhabi's gridshell), Ferrari World's red roof, Yas Mall and Etihad Arena; light warm haze, humid and dusty. Sources: OpenStreetMap, Copernicus DEM, Wikipedia (Yas Island; Yas Marina Circuit), The National (circuit landscaping, Yas Island timeline), Yas Marina Circuit sustainability page.",
+  "ground": {
+    "grass": [72, 116, 40],
+    "meadow": [86, 118, 50],
+    "field": [150, 140, 100],
+    "forest_floor": [150, 134, 100],
+    "scrub": [118, 116, 86],
+    "sand": [214, 196, 158],
+    "rock": [178, 162, 130],
+    "urban": [182, 172, 152],
+    "untagged": "sand"
+  },
+  "trees": {
+    "species": [
+      {"kind": "palm", "share": 0.64},
+      {"kind": "scrub", "share": 0.22},
+      {"kind": "acacia", "share": 0.1},
+      {"kind": "plane", "share": 0.04}
+    ],
+    "density": 0.45,
+    "height": 0.85,
+    "clumped": true
+  },
+  "canopy": { "near": [74, 102, 50], "far": [84, 98, 60] },
+  "buildings": {
+    "walls": [[238, 234, 224], [226, 214, 190], [214, 196, 164], [244, 242, 236], [200, 186, 160], [212, 208, 200]],
+    "roofs": [[206, 196, 176], [184, 172, 150], [226, 222, 212], [160, 92, 70]],
+    "roof_style": "flat",
+    "pitched_share": 0.04,
+    "height_scale": 1.2
+  },
+  "haze": { "density": 0.00036, "color": [220, 214, 202] },
+  "water": [40, 110, 116],
+  "sky_tint": [232, 232, 234]
+}

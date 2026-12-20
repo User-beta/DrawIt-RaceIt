@@ -1,6 +1,8 @@
 // Terrain patch and far ring meshes. See terrain_mesh.h.
 #include "terrain_mesh.h"
 
+#include "../../engine/gfx/proctex.h"
+
 namespace {
 
 constexpr f32 FAR_EXTRA_M = 15000.0f;  // the far ring reaches this far beyond the root square
@@ -8,6 +10,11 @@ constexpr i32 FAR_INNER = 16;          // ring vertices along the root square's 
 constexpr i32 FAR_OUTER = 24;          // rings outwards (growing quadratically)
 
 constexpr u32 rgb(u32 r, u32 g, u32 b) { return r | (g << 8) | (b << 16) | 0xFF000000u; }
+
+// Terrain vertex colours are stored divided by this (sRGB) and mesh.hlsl multiplies terrain by its linear
+// value (3): tints up to three times the texture's brightness, so a landscape file's light ground is possible.
+constexpr f32 TERRAIN_GAIN_LIN = 3.0f;
+constexpr f32 TERRAIN_GAIN_SRGB = 1.6476816f;  // 3^(1/2.2)
 
 // What a land class looks like: tint (sRGB) and texture weights (dirt, gravel, asphalt, water; 0..1).
 struct LandLook {
@@ -30,7 +37,7 @@ const LandLook LOOKS[(int)TerrainLand::Count] = {
 };
 
 // Landscape presets that change a class's look (TerrainLandscape order); other classes keep LOOKS.
-const LandLook& look_of(const TrackTerrain& t, TerrainLand c) {
+const LandLook& preset_look(const TrackTerrain& t, TerrainLand c) {
     static const LandLook GREEN_GRASS = {0.84f, 0.95f, 0.72f, 0.00f, 0.00f, 0.00f, 0.0f};
     static const LandLook GREEN_MEADOW = {0.80f, 0.96f, 0.64f, 0.04f, 0.00f, 0.00f, 0.0f};
     static const LandLook PASTURE = {0.88f, 0.93f, 0.62f, 0.22f, 0.00f, 0.00f, 0.0f};
@@ -62,6 +69,51 @@ const LandLook& look_of(const TrackTerrain& t, TerrainLand c) {
         default: break;
     }
     return LOOKS[(int)c];
+}
+
+// The look of a class: the preset's, with the landscape file's tint where it gives the class a colour.
+LandLook look_of(const TrackTerrain& t, TerrainLand c) {
+    LandLook l = preset_look(t, c);
+    if (t.ground_set & (1u << (int)c)) {
+        const Vec3& k = t.ground_tint[(int)c];
+        l.r = k.x;
+        l.g = k.y;
+        l.b = k.z;
+        // More bare earth and stones where the colour needs them (dry grass, dirt), taken from the green.
+        l.dirt = t.ground_dirt[(int)c];
+        l.gravel = t.ground_gravel[(int)c];
+    }
+    return l;
+}
+
+// Average linear colour of the ground textures (grass, dirt, gravel, asphalt), measured once.
+struct TextureMeans {
+    Vec3 m[4];
+};
+const TextureMeans& texture_means() {
+    static const TextureMeans means = [] {
+        TextureMeans tm;
+        const MeshMaterial mats[4] = {MeshMaterial::Grass, MeshMaterial::Dirt, MeshMaterial::Gravel, MeshMaterial::Asphalt};
+        proctex::Image img;
+        for (int i = 0; i < 4; i++) {
+            proctex::generate(mats[i], 64, &img);
+            Vec3 sum(0, 0, 0);
+            for (u32 px : img.pixels) {
+                Vec3 c((f32)(px & 255u) / 255.0f, (f32)((px >> 8) & 255u) / 255.0f, (f32)((px >> 16) & 255u) / 255.0f);
+                sum += landscape_to_linear(c);
+            }
+            tm.m[i] = img.pixels.count ? sum / (f32)img.pixels.count : Vec3(0.5f, 0.5f, 0.5f);
+        }
+        return tm;
+    }();
+    return means;
+}
+
+// Linear colour of a look's texture mix (before its tint), as the terrain shader blends them.
+Vec3 texture_mix(const LandLook& l) {
+    const TextureMeans& tm = texture_means();
+    f32 wg = saturate(1.0f - l.dirt - l.gravel - l.asphalt);
+    return tm.m[0] * wg + tm.m[1] * l.dirt + tm.m[2] * l.gravel + tm.m[3] * l.asphalt;
 }
 
 struct Look {
@@ -105,10 +157,10 @@ void land_look(const TrackTerrain& t, Vec2 q, f32 r, f32 ny, u32* color, u32* bl
     if (rock > 0.0f) {
         Look mixed;
         mixed.add(LandLook{lk.r, lk.g, lk.b, lk.dirt, lk.gravel, lk.asphalt, lk.water}, 1.0f - rock);
-        mixed.add(LOOKS[(int)TerrainLand::Rock], rock);
+        mixed.add(look_of(t, TerrainLand::Rock), rock);
         lk = mixed;
     }
-    *color = rgb(to_u8(lk.r), to_u8(lk.g), to_u8(lk.b));
+    *color = rgb(to_u8(lk.r / TERRAIN_GAIN_SRGB), to_u8(lk.g / TERRAIN_GAIN_SRGB), to_u8(lk.b / TERRAIN_GAIN_SRGB));
     *blend = (u32)to_u8(lk.dirt) | ((u32)to_u8(lk.gravel) << 8) | ((u32)to_u8(lk.asphalt) << 16) | ((u32)to_u8(lk.water) << 24);
 }
 
@@ -133,6 +185,7 @@ void canopy_uv(const TrackTerrain& t, Vec2 q, f32 forest, f32* u, f32* v) {
     u8 leaf = terrain_leaf(t, q);
     if (leaf == 1) *v = 0.92f;
     else if (leaf == 2) *v = 0.08f;
+    else if (t.needle_share >= 0.0f) *v = leaf == 3 ? Clamp(t.needle_share * 0.96f, 0.3f, 0.75f) : t.needle_share * 0.93f;  // landscape file
     else if (leaf == 3) *v = t.landscape == TerrainLandscape::ForestHills ? 0.72f : 0.55f;
     else *v = t.landscape == TerrainLandscape::ForestHills ? 0.7f : t.landscape == TerrainLandscape::Mediterranean ? 0.6f : 0.3f;
 }
@@ -143,9 +196,68 @@ void terrain_vertex_look(const TrackTerrain& t, Vec2 q, f32 ny, u32* color, u32*
 
 u32 terrain_grass_color(const TrackTerrain& t) {
     // Only the landscapes whose grass differs from the plain texture (the rest keep white).
-    if (t.mode != TerrainMode::Real || t.landscape != TerrainLandscape::ForestHills) return 0xFFFFFFFFu;
-    const LandLook& l = look_of(t, TerrainLand::Grass);
+    if (t.mode != TerrainMode::Real) return 0xFFFFFFFFu;
+    if (t.landscape != TerrainLandscape::ForestHills && !(t.ground_set & (1u << (int)TerrainLand::Grass))) return 0xFFFFFFFFu;
+    LandLook l = look_of(t, TerrainLand::Grass);
+    l.r = Min(l.r, 1.0f), l.g = Min(l.g, 1.0f), l.b = Min(l.b, 1.0f);  // the verges' grass texture has no gain
     return rgb(to_u8(l.r), to_u8(l.g), to_u8(l.b));
+}
+
+void terrain_set_ground_colors(TrackTerrain* t, const Landscape& land) {
+    // File keys -> land classes (urban: houses and works).
+    static const TerrainLand CLASSES[(int)LandscapeGround::Count][2] = {
+        {TerrainLand::Grass, TerrainLand::Count},    {TerrainLand::Meadow, TerrainLand::Count},
+        {TerrainLand::Farmland, TerrainLand::Count}, {TerrainLand::Forest, TerrainLand::Count},
+        {TerrainLand::Scrub, TerrainLand::Count},    {TerrainLand::Sand, TerrainLand::Count},
+        {TerrainLand::Rock, TerrainLand::Count},     {TerrainLand::Residential, TerrainLand::Industrial},
+    };
+    t->ground_set = 0;
+    u32 set = 0;
+    for (int g = 0; g < (int)LandscapeGround::Count; g++) {
+        if (!(land.ground_set & (1u << g))) continue;
+        Vec3 want = landscape_to_linear(land.ground[g]);
+        for (TerrainLand c : CLASSES[g]) {
+            if (c == TerrainLand::Count) continue;
+            // The least bare earth and stone (dirt and gravel textures, taken from the green) whose mix the
+            // tint can bring to the colour: green grass stays grass, dry, brown or grey ground gets more.
+            LandLook base = preset_look(*t, c);
+            f32 room = Max(1.0f - base.dirt - base.gravel - base.asphalt, 0.0f);
+            f32 best_d = 0, best_g = 0, best_over = 1e30f, best_add = 1e30f;
+            for (int i = 0; i <= 10; i++)
+                for (int j = 0; j <= 10; j++) {
+                    f32 add_d = 0.1f * (f32)i, add_g = 0.1f * (f32)j;
+                    if (add_d + add_g > room + 1e-4f) continue;
+                    LandLook l = base;
+                    l.dirt += add_d;
+                    l.gravel += add_g;
+                    Vec3 mix = texture_mix(l);
+                    f32 over = Max(Max(want.x / Max(mix.x, 1e-4f), want.y / Max(mix.y, 1e-4f)), want.z / Max(mix.z, 1e-4f)) / TERRAIN_GAIN_LIN;
+                    f32 add = add_d + add_g * 1.5f;  // earth before stones
+                    bool ok = over <= 1.0f, best_ok = best_over <= 1.0f;
+                    if ((ok && (!best_ok || add < best_add - 1e-4f)) || (!ok && !best_ok && over < best_over - 1e-4f))
+                        best_over = over, best_add = add, best_d = add_d, best_g = add_g;
+                }
+            LandLook l = base;
+            l.dirt += best_d;
+            l.gravel += best_g;
+            Vec3 mix = texture_mix(l);
+            Vec3 k(want.x / Max(mix.x, 1e-4f), want.y / Max(mix.y, 1e-4f), want.z / Max(mix.z, 1e-4f));
+            // At most the gain: colours brighter than that stay at the brightest the textures give.
+            k = Vec3(Min(k.x, TERRAIN_GAIN_LIN), Min(k.y, TERRAIN_GAIN_LIN), Min(k.z, TERRAIN_GAIN_LIN));
+            t->ground_tint[(int)c] = landscape_to_srgb(k);
+            t->ground_dirt[(int)c] = l.dirt;
+            t->ground_gravel[(int)c] = l.gravel;
+            set |= 1u << (int)c;
+        }
+    }
+    t->ground_set = set;
+}
+
+Vec3 terrain_ground_color(const TrackTerrain& t, TerrainLand c) {
+    LandLook l = look_of(t, c);
+    Vec3 k = landscape_to_linear(Vec3(l.r, l.g, l.b));
+    Vec3 mix = texture_mix(l);
+    return landscape_to_srgb(Vec3(k.x * mix.x, k.y * mix.y, k.z * mix.z));
 }
 
 void terrain_layout(const TrackTerrain& t, TerrainLayout* out) {

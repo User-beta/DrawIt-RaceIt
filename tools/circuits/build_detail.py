@@ -1824,6 +1824,13 @@ def build_wide_section(c, track, doc, files):
 def main():
     with open(os.path.join(HERE, "circuits.json"), encoding="utf-8") as f:
         cfg = json.load(f)
+    # Per-circuit overrides (tools/circuits/wide/<id>.json, e.g. {"wide_m": 5000}): lets circuits be
+    # tuned in parallel without everyone editing circuits.json.
+    for _c in cfg["circuits"]:
+        _o = os.path.join(HERE, "wide", _c["id"] + ".json")
+        if os.path.exists(_o):
+            with open(_o, encoding="utf-8") as _f:
+                _c.update(json.load(_f))
     only = set(sys.argv[1:])
     os.makedirs(OUT_DIR, exist_ok=True)
     os.makedirs(PREVIEW, exist_ok=True)

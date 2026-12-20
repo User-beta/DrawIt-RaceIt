@@ -1,0 +1,40 @@
+{
+  "region": "Mexico City basin (Magdalena Mixiuhca park, Iztacalco)",
+  "ground": {
+    "grass": [70, 96, 34],
+    "meadow": [82, 98, 42],
+    "field": [112, 106, 64],
+    "forest_floor": [72, 64, 46],
+    "scrub": [102, 100, 60],
+    "sand": [148, 136, 114],
+    "rock": [118, 110, 100],
+    "urban": [114, 111, 104],
+    "untagged": "urban"
+  },
+  "trees": {
+    "species": [
+      {"kind": "eucalyptus", "share": 0.34},
+      {"kind": "pine", "share": 0.12},
+      {"kind": "ash", "share": 0.16},
+      {"kind": "olive", "share": 0.10},
+      {"kind": "cypress", "share": 0.08},
+      {"kind": "plane", "share": 0.08},
+      {"kind": "palm", "share": 0.07},
+      {"kind": "scrub", "share": 0.05}
+    ],
+    "density": 1.3,
+    "height": 1.0,
+    "clumped": false
+  },
+  "canopy": { "near": [70, 92, 54], "far": [74, 88, 64] },
+  "buildings": {
+    "walls": [[168, 164, 156], [226, 214, 190], [222, 184, 112], [192, 112, 82], [214, 156, 150], [234, 232, 226], [172, 190, 198], [228, 172, 132]],
+    "roofs": [[164, 74, 54], [122, 120, 116], [176, 104, 72]],
+    "roof_style": "mixed",
+    "pitched_share": 0.06,
+    "height_scale": 1.15
+  },
+  "haze": { "density": 0.00034, "color": [198, 196, 188] },
+  "water": [42, 58, 48],
+  "sky_tint": [244, 244, 240]
+}

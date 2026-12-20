@@ -281,3 +281,67 @@ TEST(terrain_car_climbs_and_crests) {
     CHECK(worst_sink < 0.05f);
     CHECK(max_air < 1.0f);
 }
+
+TEST(landscape_file) {
+    const char* text =
+        "{\"region\": \"Test hills\", \"ground\": {\"grass\": [60, 110, 40], \"urban\": [150, 140, 130], \"untagged\": \"forest\"},"
+        " \"trees\": {\"species\": [{\"kind\": \"spruce\", \"share\": 0.6}, {\"kind\": \"beech\", \"share\": 0.3},"
+        " {\"kind\": \"baobab\", \"share\": 0.5}, {\"kind\": \"spruce\", \"share\": 0.1}], \"density\": 1.2, \"clumped\": true},"
+        " \"canopy\": {\"far\": [40, 60, 30]}, \"buildings\": {\"walls\": [[200, 200, 190], [1, 2]], \"roof_style\": \"mixed\","
+        " \"pitched_share\": 0.4}, \"haze\": {\"density\": 0.0002, \"color\": [200, 210, 230]}, \"water\": [30, 50, 60],"
+        " \"unknown\": 5}";
+    Landscape l;
+    StrBuf err;
+    CHECK(landscape_parse(text, &l, &err));
+    CHECK(l.valid && str_eq(l.region.str(), "Test hills"));
+    CHECK(l.ground_set == ((1u << (int)LandscapeGround::Grass) | (1u << (int)LandscapeGround::Urban)));
+    CHECK(l.untagged == LandscapeUntagged::Forest);
+    CHECK(l.species.count == 2);  // the unknown kind is skipped, spruce twice adds up
+    if (l.species.count == 2) {
+        CHECK(l.species[0].kind == TreeSpecies::Spruce);
+        CHECK_NEAR(l.species[0].share, 0.7f, 1e-4f);
+        CHECK_NEAR(l.species[0].share + l.species[1].share, 1.0f, 1e-4f);
+    }
+    CHECK_NEAR(l.tree_density, 1.2f, 1e-5f);
+    CHECK(l.clumped == 1 && l.has_canopy_far && !l.has_canopy_near);
+    CHECK(l.wall_count == 1 && l.roof_count == 0 && l.roof_style == 2);
+    CHECK_NEAR(l.pitched_share, 0.4f, 1e-5f);
+    CHECK(l.has_haze_color && l.has_water && !l.has_sky_tint);
+    Landscape bad;
+    CHECK(!landscape_parse("[1, 2]", &bad, &err));
+
+    // Ground colours are what the land shows: the terrain turns them into tints that give them back.
+    TrackTerrain t;
+    t.mode = TerrainMode::Real;
+    terrain_apply_landscape(&t, l);
+    CHECK(t.landscape == TerrainLandscape::ForestHills);
+    CHECK(t.needle_share > 0.69f && t.needle_share < 0.71f);
+    Vec3 g = terrain_ground_color(t, TerrainLand::Grass);
+    CHECK_NEAR(g.x, 60.0f / 255.0f, 0.01f);
+    CHECK_NEAR(g.y, 110.0f / 255.0f, 0.01f);
+    CHECK_NEAR(g.z, 40.0f / 255.0f, 0.01f);
+    Vec3 u = terrain_ground_color(t, TerrainLand::Residential);
+    CHECK_NEAR(u.x, 150.0f / 255.0f, 0.01f);
+
+    // The shipped landscape files parse.
+    const char* ids[] = {"nordschleife", "nurburg_gp"};
+    for (const char* id : ids) {
+        StrBuf path = str_format("%s/data/tracks/world/landscape/%s.json", DRAWIT_SOURCE_DIR, id);
+        StrBuf file;
+        CHECK(test_read_file(path.c_str(), &file));
+        Landscape fl;
+        CHECK(landscape_parse(file.str(), &fl, &err) && fl.ground_set && fl.species.count);
+    }
+
+    // Light, dry ground beyond the grass texture's own colour: more earth in the mix, a brighter tint.
+    Landscape dry;
+    CHECK(landscape_parse("{\"ground\": {\"meadow\": [196, 178, 120]}}", &dry, &err));
+    TrackTerrain d;
+    d.mode = TerrainMode::Real;
+    terrain_apply_landscape(&d, dry);
+    Vec3 m = terrain_ground_color(d, TerrainLand::Meadow);
+    CHECK_NEAR(m.x, 196.0f / 255.0f, 0.02f);
+    CHECK_NEAR(m.y, 178.0f / 255.0f, 0.02f);
+    CHECK_NEAR(m.z, 120.0f / 255.0f, 0.02f);
+    CHECK(d.landscape == TerrainLandscape::Temperate);  // no "untagged": the preset stays
+}

@@ -1,0 +1,37 @@
+{
+  "region": "Sakhir desert, Bahrain",
+  "note": "Bahrain's interior basin: a flat, pale buff limestone-gravel and sand desert ringed by a low rocky rim, Jebel Dukhan (~130 m) to the east, the Awali oil field's well pads to the north-east, Sakhir Air Base east of the circuit, the Gulf coast at Zallaq to the west. Almost no natural trees: sparse dwarf shrubs (Zygophyllum/Tetraena qatarensis), mesquite (Prosopis) thickets, irrigated date palms and planted landscaping around the circuit, the university and Al Areen. Sand-coloured and white flat-roofed buildings; dusty haze. Sources: OpenStreetMap, Copernicus DEM, Wikipedia (Sakhir; Wildlife of Bahrain), FAO country profile.",
+  "ground": {
+    "grass": [90, 112, 56],
+    "meadow": [176, 158, 116],
+    "field": [112, 122, 66],
+    "forest_floor": [160, 140, 104],
+    "scrub": [164, 146, 108],
+    "sand": [198, 172, 130],
+    "rock": [170, 144, 108],
+    "urban": [184, 166, 132],
+    "untagged": "sand"
+  },
+  "trees": {
+    "species": [
+      {"kind": "palm", "share": 0.55},
+      {"kind": "scrub", "share": 0.25},
+      {"kind": "olive", "share": 0.12},
+      {"kind": "eucalyptus", "share": 0.08}
+    ],
+    "density": 0.35,
+    "height": 0.8,
+    "clumped": true
+  },
+  "canopy": { "near": [92, 108, 60], "far": [134, 132, 94] },
+  "buildings": {
+    "walls": [[228, 216, 192], [214, 196, 164], [238, 234, 224], [200, 180, 148], [222, 206, 176]],
+    "roofs": [[212, 202, 182], [192, 182, 164], [228, 224, 214], [180, 168, 148]],
+    "roof_style": "flat",
+    "pitched_share": 0.03,
+    "height_scale": 0.9
+  },
+  "haze": { "density": 0.00026, "color": [212, 202, 182] },
+  "water": [72, 142, 150],
+  "sky_tint": [226, 230, 234]
+}

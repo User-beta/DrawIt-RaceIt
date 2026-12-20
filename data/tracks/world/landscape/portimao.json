@@ -1,0 +1,38 @@
+{
+  "region": "Algarve Barlavento hills",
+  "ground": {
+    "grass": [68, 88, 36],
+    "meadow": [112, 100, 52],
+    "field": [108, 82, 56],
+    "forest_floor": [80, 66, 42],
+    "scrub": [80, 80, 46],
+    "sand": [160, 138, 100],
+    "rock": [102, 94, 82],
+    "urban": [112, 106, 94],
+    "untagged": "scrub"
+  },
+  "trees": {
+    "species": [
+      {"kind": "eucalyptus", "share": 0.28},
+      {"kind": "pine", "share": 0.24},
+      {"kind": "oak", "share": 0.20},
+      {"kind": "olive", "share": 0.14},
+      {"kind": "scrub", "share": 0.08},
+      {"kind": "cypress", "share": 0.03},
+      {"kind": "palm", "share": 0.03}
+    ],
+    "density": 0.75,
+    "height": 0.85,
+    "clumped": true
+  },
+  "canopy": { "near": [62, 80, 44], "far": [68, 78, 54] },
+  "buildings": {
+    "walls": [[242, 240, 232], [236, 230, 214], [232, 220, 192], [226, 200, 146], [232, 214, 200]],
+    "roofs": [[178, 94, 62], [162, 84, 58], [192, 112, 78], [150, 78, 54]],
+    "roof_style": "mixed",
+    "pitched_share": 0.65,
+    "height_scale": 0.9
+  },
+  "haze": { "density": 0.00013, "color": [208, 220, 234] },
+  "water": [32, 62, 78]
+}

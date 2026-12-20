@@ -1,0 +1,45 @@
+{
+  "region": "Monaco, Riviera limestone coast",
+  "ground": {
+    "grass": [62, 82, 36],
+    "meadow": [94, 94, 50],
+    "field": [106, 96, 58],
+    "forest_floor": [82, 68, 46],
+    "scrub": [78, 80, 44],
+    "sand": [160, 146, 116],
+    "rock": [182, 172, 150],
+    "urban": [122, 114, 102],
+    "untagged": "scrub"
+  },
+  "trees": {
+    "species": [
+      {"kind": "pine", "share": 0.3},
+      {"kind": "palm", "share": 0.2},
+      {"kind": "oak", "share": 0.15},
+      {"kind": "olive", "share": 0.15},
+      {"kind": "cypress", "share": 0.07},
+      {"kind": "plane", "share": 0.05},
+      {"kind": "scrub", "share": 0.08}
+    ],
+    "density": 0.8,
+    "height": 0.85,
+    "clumped": true
+  },
+  "canopy": {
+    "near": [52, 68, 34],
+    "far": [56, 68, 44]
+  },
+  "buildings": {
+    "walls": [[234, 222, 192], [224, 192, 132], [224, 168, 142], [198, 124, 88], [240, 238, 230], [236, 204, 168], [192, 192, 186]],
+    "roofs": [[168, 96, 70], [150, 88, 66], [180, 116, 84], [176, 170, 160], [150, 150, 146]],
+    "roof_style": "mixed",
+    "pitched_share": 0.4,
+    "height_scale": 1.0
+  },
+  "haze": {
+    "density": 0.00014,
+    "color": [202, 214, 226]
+  },
+  "water": [18, 62, 98],
+  "sky_tint": [150, 190, 232]
+}

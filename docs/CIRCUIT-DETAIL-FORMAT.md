@@ -180,3 +180,65 @@ download names it with `wide_cache` instead of fetching its own (the Nurburg GP 
 
 The Nordschleife's file is about 1.7 MB with this section, the Nurburg GP circuit's about 0.6 MB (the
 rest of the file stays within the limits above). Map data credit and licences as for the rest of the file.
+
+## Landscape files (`data/tracks/world/landscape/<id>.json`)
+
+The regional look of a circuit, written by hand (no tool makes them): what the ground, the woods, the
+buildings, the haze and the water look like there. Optional: a circuit without one keeps the built-in
+look of its region (the landscape preset of `game/track/terrain.cpp`, `terrain_landscape_for`, and the
+climate region of `game/track/scenery.cpp`). Every key is optional too: what a file leaves out keeps the
+built-in value; unknown keys are ignored, bad values (not a number, not three numbers) are skipped. The
+game reads the file with the detail file (`track_detail_load` -> `game/track/landscape.*`); the log
+says `Landscape of <id>: <region>` (or why it could not read it).
+
+A game built into `build/` (`tools/build.ps1`, debug or release) reads `data/` of the source tree, so an
+edit to a landscape or detail file shows on the next start of the game without a rebuild. Packaged and
+installed copies read the `data` folder next to the exe.
+
+Colours are `[r, g, b]`, 0..255, sRGB.
+
+```json
+{ "region": "Eifel forest",
+  "ground": { "grass": [51, 93, 23], "meadow": [50, 90, 21], "field": [57, 90, 21],
+              "forest_floor": [45, 42, 19], "scrub": [56, 73, 21], "sand": [135, 112, 76],
+              "rock": [85, 77, 66], "urban": [63, 81, 45], "untagged": "forest" },
+  "trees": { "species": [ {"kind": "spruce", "share": 0.6}, {"kind": "beech", "share": 0.4} ],
+             "density": 1.0, "height": 1.0, "clumped": true },
+  "canopy": { "near": [58, 88, 44], "far": [40, 62, 30] },
+  "buildings": { "walls": [[238, 236, 228], [226, 220, 204]], "roofs": [[74, 76, 84], [92, 90, 92]],
+                 "roof_style": "pitched", "pitched_share": 0.7, "height_scale": 1.0 },
+  "haze": { "density": 0.00011, "color": [205, 222, 241] },
+  "water": [31, 52, 59], "sky_tint": [255, 255, 255] }
+```
+
+| Key | Meaning |
+|---|---|
+| `region` | a short name (log and notes only) |
+| `ground.<class>` | the average colour of that land seen from above, in full daylight before lighting (the textures times their tint). Classes: `grass` (lawns, verges, mapped grass), `meadow` (meadows, parks, pastures), `field` (farmland; wooded-hill presets add a few straw-yellow fields), `forest_floor` (the ground under woods), `scrub` (scrub, heath), `sand` (sand, beaches, desert), `rock` (rock, quarries, and steep slopes everywhere), `urban` (residential and industrial land). The game picks the textures' mix and a tint to give that colour: green colours keep the grass texture, dry, brown or grey ones get more earth and stones in the mix. A tint can at most triple the texture's light: very light colours on dark textures stop there. The values in the example above are the built-in Eifel colours (darker than one may expect: the textures are measured without light; compare with a screenshot) |
+| `ground.untagged` | what land the maps leave untagged becomes: `forest` (woods on slopes and hills, meadows and fields between: the Eifel), `meadow` (meadows and fields, a few woods away from the track), `grass` (grass and meadows, some broadleaf woods far off), `scrub` (dry grass and scrub, some pines), `sand` (sand, a little scrub), `urban` (houses and yards, works, some grass). It also chooses the built-in look for the keys a file leaves out (e.g. `forest`: tall, close woods and copses on open land) |
+| `trees.species` | the trees: `kind` and `share` (shares are normalised). Kinds and how they are drawn: `spruce`, `fir` (a little wider, darker), `pine` (wider crown, yellower), `cypress` (narrow dark column): conifer mesh; `beech`, `oak` (broad, darker), `birch` (slim, light), `poplar` (tall, narrow), `plane`, `maple`, `olive` (small, grey-green), `eucalyptus` (tall, blue-grey): broadleaf mesh; `palm`; `scrub`, `cactus`: bush mesh. Also accepted: `larch`, `conifer` (-> spruce), `chestnut`, `lime`, `linden`, `ash`, `broadleaf` (-> oak), `acacia` (-> olive), `bush`, `shrub` (-> scrub). The conifers' share sets the woods' mix where the map has no leaf type (mapped needle or broad woods keep theirs, using the file's species of that kind) and the far canopy's darkness; palms appear among the scattered trees; `scrub` / `cactus` grow on scrub land and among the scattered trees on open land |
+| `trees.density` | 0..3: how many trees grow in woods and on open land (1 = built in; woods are nearly full at 1) |
+| `trees.height` | 0.3..2.5: the trees' size (1 = built in; the `forest` preset's woods are already 1.22 times taller) |
+| `trees.clumped` | `true`: on open land trees stand in copses and hedgerows, not scattered (scattered trees on meadows read as savanna) |
+| `canopy.near` | the average colour of the trees' leaves (all instanced trees; the species' tints stay on top) |
+| `canopy.far` | the average colour of far woods (the canopy that rises where the instanced trees end); broadleaf stands are drawn a little lighter, needle stands darker |
+| `buildings.walls` | up to 8 wall colours of houses, apartments, sheds and churches (offices, works and garages keep theirs) |
+| `buildings.roofs` | up to 8 colours of pitched roofs (flat roofs stay grey) |
+| `buildings.roof_style` | `pitched`: houses, small blocks, sheds and barns under pitched roofs (as in the Eifel); `flat`: none (unless the map tags a pitched roof; churches stay pitched); `mixed`: `pitched_share` of them pitched. The map's own `roof:shape` tags always win |
+| `buildings.pitched_share` | 0..1, with `mixed` (alone it implies `mixed`) |
+| `buildings.height_scale` | 0.3..4: height of buildings without a tagged height (6 m times this) |
+| `haze.density` | fog per metre at the start line's height, thinner higher up (built in: 0.00018, wooded hills 0.00011; dusty or humid air 0.00025..0.0004) |
+| `haze.color` | the colour the distance fades into: the sky at the horizon (built in [205, 222, 241]) |
+| `water` | the colour of deep water under its reflections (built in [31, 52, 59]) |
+| `sky_tint` | multiplies the sky's colours ([255, 255, 255] = as built in) |
+
+Screenshots for checking a look (one game at a time; the window is hidden, `--frames` frames are drawn
+and the last one is written):
+
+```
+build/release/DrawIt-RaceIt.exe --screen drive --track <id> --camera chase --start-s 1500 --render-test shot.png --frames 30 --user-dir <dir> --size 1280x720
+build/release/DrawIt-RaceIt.exe --screen drive --track <id> --view s:1500 --view-dist 900 --view-pitch 20 --view-yaw 40 --render-test far.png --frames 30 --user-dir <dir> --size 1280x720
+```
+
+`--view s:<m>` looks at the point `m` metres along the lap from `--view-yaw` / `--view-pitch` (degrees)
+and `--view-dist` (metres); `--view xy:<x>,<y>` looks at a point of the map (track space, metres).

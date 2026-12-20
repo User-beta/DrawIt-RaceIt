@@ -73,6 +73,7 @@ add_library(drawit_sim STATIC
     game/track/track_mesh.cpp
     game/track/track_structures.cpp
     game/track/circuit_detail.cpp
+    game/track/landscape.cpp
     game/track/terrain.cpp
     game/track/terrain_mesh.cpp
     game/track/scenery.cpp

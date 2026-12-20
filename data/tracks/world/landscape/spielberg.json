@@ -1,0 +1,188 @@
+{
+  "region": "Upper Styria, Aichfeld basin and spruce-wooded Murtal hills (early July)",
+  "ground": {
+    "grass": [
+      50,
+      92,
+      28
+    ],
+    "meadow": [
+      55,
+      94,
+      28
+    ],
+    "field": [
+      86,
+      100,
+      34
+    ],
+    "forest_floor": [
+      44,
+      39,
+      20
+    ],
+    "scrub": [
+      60,
+      76,
+      24
+    ],
+    "sand": [
+      128,
+      120,
+      104
+    ],
+    "rock": [
+      96,
+      92,
+      86
+    ],
+    "urban": [
+      70,
+      82,
+      50
+    ],
+    "untagged": "forest"
+  },
+  "trees": {
+    "species": [
+      {
+        "kind": "spruce",
+        "share": 0.58
+      },
+      {
+        "kind": "larch",
+        "share": 0.08
+      },
+      {
+        "kind": "pine",
+        "share": 0.12
+      },
+      {
+        "kind": "fir",
+        "share": 0.03
+      },
+      {
+        "kind": "beech",
+        "share": 0.07
+      },
+      {
+        "kind": "birch",
+        "share": 0.04
+      },
+      {
+        "kind": "maple",
+        "share": 0.04
+      },
+      {
+        "kind": "ash",
+        "share": 0.04
+      }
+    ],
+    "density": 1.0,
+    "height": 1.0,
+    "clumped": true
+  },
+  "canopy": {
+    "near": [
+      46,
+      72,
+      34
+    ],
+    "far": [
+      32,
+      50,
+      26
+    ]
+  },
+  "buildings": {
+    "walls": [
+      [
+        240,
+        236,
+        226
+      ],
+      [
+        232,
+        224,
+        206
+      ],
+      [
+        236,
+        222,
+        190
+      ],
+      [
+        220,
+        214,
+        200
+      ],
+      [
+        214,
+        196,
+        160
+      ],
+      [
+        200,
+        190,
+        176
+      ],
+      [
+        132,
+        98,
+        66
+      ]
+    ],
+    "roofs": [
+      [
+        70,
+        72,
+        78
+      ],
+      [
+        96,
+        52,
+        40
+      ],
+      [
+        128,
+        62,
+        44
+      ],
+      [
+        88,
+        88,
+        92
+      ],
+      [
+        60,
+        60,
+        64
+      ],
+      [
+        112,
+        78,
+        58
+      ]
+    ],
+    "roof_style": "pitched",
+    "height_scale": 1.0
+  },
+  "haze": {
+    "density": 0.0001,
+    "color": [
+      200,
+      218,
+      240
+    ]
+  },
+  "water": [
+    36,
+    58,
+    56
+  ],
+  "sky_tint": [
+    250,
+    252,
+    255
+  ]
+}

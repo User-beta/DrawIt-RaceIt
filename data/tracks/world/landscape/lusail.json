@@ -1,0 +1,38 @@
+{
+  "region": "Lusail desert plain, Qatar",
+  "note": "Lusail International Circuit, about 20-30 km north of Doha: a flat, low (5-20 m) limestone plain of pale buff-grey gravel desert (hamada) with wind-blown sand, crossed by shallow drainage swales; the circuit itself is ringed by green artificial grass laid to keep the desert sand off the track, and planted with about 2,500 native trees and drought-resistant shrubs. Natural vegetation is sparse dwarf scrub (Zygophyllum qatarense, Lycium shawii) with scattered samr acacias (Vachellia tortilis), sidr (Ziziphus nummularia) and ghaf (Prosopis cineraria) in the depressions, plus invasive mesquite thickets; irrigated date palms and clipped Conocarpus line the roads and compounds. Lusail City's towers and villa districts to the south and east, cream, white and sand-coloured concrete with flat roofs; the shallow turquoise Gulf at Lusail Marina and the lagoons to the east; dusty, humid haze. Sources: OpenStreetMap, Copernicus DEM, Wikipedia (Flora of Qatar; Lusail International Circuit), Qatar News Agency (circuit sustainability reports 2025-2026), FAO Qatar country report.",
+  "ground": {
+    "grass": [88, 124, 58],
+    "meadow": [172, 160, 124],
+    "field": [116, 126, 70],
+    "forest_floor": [168, 150, 114],
+    "scrub": [170, 154, 118],
+    "sand": [206, 186, 148],
+    "rock": [180, 164, 134],
+    "urban": [190, 180, 160],
+    "untagged": "sand"
+  },
+  "trees": {
+    "species": [
+      {"kind": "palm", "share": 0.45},
+      {"kind": "acacia", "share": 0.2},
+      {"kind": "scrub", "share": 0.2},
+      {"kind": "cypress", "share": 0.08},
+      {"kind": "eucalyptus", "share": 0.07}
+    ],
+    "density": 0.22,
+    "height": 0.8,
+    "clumped": true
+  },
+  "canopy": { "near": [104, 114, 74], "far": [146, 142, 108] },
+  "buildings": {
+    "walls": [[234, 226, 208], [220, 204, 174], [242, 240, 232], [206, 190, 158], [226, 216, 196], [196, 184, 162]],
+    "roofs": [[214, 206, 188], [196, 188, 172], [230, 228, 220], [182, 172, 154]],
+    "roof_style": "flat",
+    "pitched_share": 0.02,
+    "height_scale": 1.1
+  },
+  "haze": { "density": 0.00034, "color": [216, 210, 194] },
+  "water": [58, 138, 150],
+  "sky_tint": [220, 226, 232]
+}

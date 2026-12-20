@@ -11,6 +11,7 @@
 #include "../../engine/base/array.h"
 #include "../../engine/base/str.h"
 #include "../../engine/math/math.h"
+#include "landscape.h"
 
 enum class DetailLayer : u8 {
     Building, Grandstand, Parking, Road, Railway, WaterArea, WaterLine, Coast, TreeArea, TreeRow, Landuse,
@@ -96,6 +97,10 @@ struct CircuitDetail {
     i32 wide_land_w = 0, wide_land_h = 0;
     Array<u8> wide_land;      // DetailLand per cell, row by row from the south
     u32 wide_buildings = 0, wide_roads = 0;  // how many of the shapes came from the wide section
+
+    // The regional look (data/tracks/world/landscape/<id>.json, a separate file: track_detail_load reads
+    // it; circuit_detail_parse leaves it empty).
+    Landscape landscape;
 };
 
 // Decodes the file text. False (with a message) when it is not a detail file of a known version.

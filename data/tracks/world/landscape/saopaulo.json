@@ -1,0 +1,39 @@
+{
+  "region": "Sao Paulo south zone (Interlagos, between the Guarapiranga and Billings reservoirs)",
+  "ground": {
+    "grass": [60, 98, 28],
+    "meadow": [64, 96, 30],
+    "field": [90, 94, 42],
+    "forest_floor": [62, 44, 28],
+    "scrub": [76, 88, 36],
+    "sand": [150, 96, 62],
+    "rock": [108, 102, 94],
+    "urban": [88, 90, 76],
+    "untagged": "urban"
+  },
+  "trees": {
+    "species": [
+      {"kind": "oak", "share": 0.30},
+      {"kind": "plane", "share": 0.18},
+      {"kind": "eucalyptus", "share": 0.16},
+      {"kind": "palm", "share": 0.12},
+      {"kind": "pine", "share": 0.10},
+      {"kind": "maple", "share": 0.06},
+      {"kind": "scrub", "share": 0.08}
+    ],
+    "density": 1.1,
+    "height": 1.1,
+    "clumped": true
+  },
+  "canopy": { "near": [50, 84, 36], "far": [36, 62, 30] },
+  "buildings": {
+    "walls": [[164, 86, 60], [150, 148, 140], [228, 222, 206], [226, 204, 150], [214, 170, 150], [176, 194, 186], [192, 190, 182], [208, 190, 160]],
+    "roofs": [[168, 78, 52], [140, 66, 46], [150, 150, 144], [152, 92, 66], [128, 126, 120]],
+    "roof_style": "mixed",
+    "pitched_share": 0.55,
+    "height_scale": 1.25
+  },
+  "haze": { "density": 0.0003, "color": [198, 206, 214] },
+  "water": [36, 58, 48],
+  "sky_tint": [238, 240, 244]
+}

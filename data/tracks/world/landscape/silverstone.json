@@ -1,0 +1,40 @@
+{
+  "region": "Northamptonshire farmland and Whittlewood (July)",
+  "ground": {
+    "grass": [62, 98, 32],
+    "meadow": [68, 98, 34],
+    "field": [116, 112, 52],
+    "forest_floor": [48, 44, 24],
+    "scrub": [72, 84, 38],
+    "sand": [168, 150, 112],
+    "rock": [128, 114, 88],
+    "urban": [88, 96, 70],
+    "untagged": "meadow"
+  },
+  "trees": {
+    "species": [
+      {"kind": "oak", "share": 0.42},
+      {"kind": "ash", "share": 0.16},
+      {"kind": "beech", "share": 0.08},
+      {"kind": "maple", "share": 0.08},
+      {"kind": "birch", "share": 0.05},
+      {"kind": "poplar", "share": 0.04},
+      {"kind": "spruce", "share": 0.09},
+      {"kind": "pine", "share": 0.08}
+    ],
+    "density": 0.9,
+    "height": 0.95,
+    "clumped": true
+  },
+  "canopy": { "near": [54, 78, 34], "far": [44, 62, 32] },
+  "buildings": {
+    "walls": [[158, 86, 64], [134, 74, 58], [204, 184, 142], [188, 166, 126], [228, 226, 218], [178, 150, 112]],
+    "roofs": [[72, 74, 80], [142, 74, 54], [106, 74, 58], [84, 84, 88], [120, 66, 50]],
+    "roof_style": "mixed",
+    "pitched_share": 0.85,
+    "height_scale": 1.0
+  },
+  "haze": { "density": 0.00016, "color": [196, 208, 222] },
+  "water": [44, 58, 52],
+  "sky_tint": [248, 251, 255]
+}

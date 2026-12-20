@@ -1,0 +1,37 @@
+{
+  "region": "Texas Blackland Prairie (Elroy, SE Travis County)",
+  "ground": {
+    "grass": [74, 90, 40],
+    "meadow": [98, 98, 48],
+    "field": [86, 76, 56],
+    "forest_floor": [66, 58, 38],
+    "scrub": [94, 90, 52],
+    "sand": [176, 160, 124],
+    "rock": [176, 168, 148],
+    "urban": [98, 98, 74],
+    "untagged": "meadow"
+  },
+  "trees": {
+    "species": [
+      {"kind": "oak", "share": 0.34},
+      {"kind": "plane", "share": 0.16},
+      {"kind": "maple", "share": 0.14},
+      {"kind": "olive", "share": 0.16},
+      {"kind": "cypress", "share": 0.05},
+      {"kind": "scrub", "share": 0.15}
+    ],
+    "density": 0.7,
+    "height": 0.85,
+    "clumped": true
+  },
+  "canopy": { "near": [62, 80, 40], "far": [56, 70, 40] },
+  "buildings": {
+    "walls": [[214, 196, 160], [228, 218, 196], [236, 234, 226], [196, 196, 190], [160, 96, 72], [196, 160, 120], [176, 180, 156], [180, 190, 196]],
+    "roofs": [[96, 96, 96], [110, 92, 74], [70, 70, 72], [170, 172, 170], [140, 120, 96], [150, 60, 48]],
+    "roof_style": "mixed",
+    "pitched_share": 0.7,
+    "height_scale": 0.85
+  },
+  "haze": { "density": 0.00022, "color": [200, 214, 228] },
+  "water": [52, 62, 48]
+}

@@ -1,0 +1,39 @@
+{
+  "region": "Kent Downs woods and farmland (July)",
+  "ground": {
+    "grass": [58, 96, 30],
+    "meadow": [64, 96, 32],
+    "field": [118, 112, 54],
+    "forest_floor": [50, 42, 24],
+    "scrub": [70, 82, 36],
+    "sand": [176, 162, 128],
+    "rock": [152, 144, 124],
+    "urban": [84, 92, 66],
+    "untagged": "meadow"
+  },
+  "trees": {
+    "species": [
+      {"kind": "chestnut", "share": 0.30},
+      {"kind": "oak", "share": 0.28},
+      {"kind": "beech", "share": 0.12},
+      {"kind": "birch", "share": 0.12},
+      {"kind": "ash", "share": 0.10},
+      {"kind": "maple", "share": 0.05},
+      {"kind": "poplar", "share": 0.03}
+    ],
+    "density": 1.0,
+    "height": 1.0,
+    "clumped": true
+  },
+  "canopy": { "near": [52, 76, 32], "far": [42, 60, 30] },
+  "buildings": {
+    "walls": [[156, 82, 58], [138, 70, 52], [122, 86, 66], [226, 224, 214], [214, 200, 168], [150, 78, 54]],
+    "roofs": [[140, 72, 50], [118, 64, 48], [100, 66, 54], [74, 76, 82], [96, 80, 70]],
+    "roof_style": "mixed",
+    "pitched_share": 0.88,
+    "height_scale": 1.0
+  },
+  "haze": { "density": 0.0002, "color": [194, 206, 220] },
+  "water": [42, 56, 48],
+  "sky_tint": [246, 250, 255]
+}

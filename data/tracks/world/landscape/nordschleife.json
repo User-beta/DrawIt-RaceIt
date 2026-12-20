@@ -1,0 +1,31 @@
+{
+  "region": "Eifel forest",
+  "ground": {
+    "grass": [51, 93, 23],
+    "meadow": [50, 90, 21],
+    "field": [57, 90, 21],
+    "forest_floor": [45, 42, 19],
+    "scrub": [56, 73, 21],
+    "rock": [85, 77, 66],
+    "untagged": "forest"
+  },
+  "trees": {
+    "species": [
+      {"kind": "spruce", "share": 0.60},
+      {"kind": "fir", "share": 0.15},
+      {"kind": "beech", "share": 0.17},
+      {"kind": "oak", "share": 0.08}
+    ],
+    "density": 1.0,
+    "height": 1.0,
+    "clumped": true
+  },
+  "buildings": {
+    "walls": [[238, 236, 228], [226, 220, 204], [232, 226, 208], [214, 210, 202], [222, 206, 178], [196, 186, 170]],
+    "roofs": [[74, 76, 84], [92, 90, 92], [120, 64, 48], [84, 86, 96]],
+    "roof_style": "pitched",
+    "height_scale": 1.0
+  },
+  "haze": { "density": 0.00011, "color": [205, 222, 241] },
+  "water": [31, 52, 59]
+}

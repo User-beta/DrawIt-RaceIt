@@ -1,0 +1,37 @@
+{
+  "region": "Jeddah Corniche, Red Sea coast",
+  "note": "North Corniche of Jeddah (Al Shati / Ash Shati), Saudi Arabia: flat reclaimed coastal plain only a few metres above the Red Sea, around a man-made lagoon. Pale tan coral-sand and greyish salt-flat (sabkha) ground on the vacant lots; the only green is irrigated: palm-lined promenades and lawns along the Corniche, clipped Conocarpus hedges and columns, neem and ficus shade trees in the villa districts, mesquite and Calotropis scrub on empty land. Cream, white and sand-coloured concrete buildings with flat roofs (rooftop water tanks), walled villas inland, apartment and hotel blocks and a few towers along the shore. Turquoise shallow sea, humid milky coastal haze. Sources: OpenStreetMap, Copernicus DEM, Wikipedia (Jeddah Corniche; Jeddah Corniche Circuit), AUB landscape plant database (Conocarpus lancifolius).",
+  "ground": {
+    "grass": [92, 126, 58],
+    "meadow": [132, 136, 88],
+    "field": [128, 138, 76],
+    "forest_floor": [170, 152, 116],
+    "scrub": [178, 162, 126],
+    "sand": [204, 186, 150],
+    "rock": [168, 154, 134],
+    "urban": [196, 190, 176],
+    "untagged": "sand"
+  },
+  "trees": {
+    "species": [
+      {"kind": "palm", "share": 0.55},
+      {"kind": "cypress", "share": 0.12},
+      {"kind": "olive", "share": 0.15},
+      {"kind": "scrub", "share": 0.18}
+    ],
+    "density": 0.8,
+    "height": 0.85,
+    "clumped": true
+  },
+  "canopy": { "near": [78, 108, 52], "far": [128, 134, 100] },
+  "buildings": {
+    "walls": [[236, 230, 216], [226, 212, 186], [244, 242, 236], [212, 196, 166], [220, 214, 202], [200, 186, 160]],
+    "roofs": [[218, 212, 198], [198, 192, 180], [232, 230, 224], [184, 176, 162]],
+    "roof_style": "flat",
+    "pitched_share": 0.04,
+    "height_scale": 1.0
+  },
+  "haze": { "density": 0.00028, "color": [218, 212, 198] },
+  "water": [56, 130, 146],
+  "sky_tint": [198, 210, 220]
+}

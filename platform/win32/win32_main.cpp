@@ -418,15 +418,32 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (slash >= 0) exe_dir.truncate((usize)slash);
     StrBuf data_dir = str_copy(exe_dir.str());
     data_dir.append("\\data");
-#ifndef NDEBUG
     {
-        // Development builds use the shaders in the source tree, so edits reload while the game runs.
+        // Builds in the source tree's build folder (debug and release) read the source tree's data, so edits
+        // to shaders, circuit detail and landscape files show on the next run without a rebuild (debug
+        // builds also reload shaders while the game runs). Installed and packaged copies use their own.
+        bool dev = false;
+#ifndef NDEBUG
+        dev = true;
+#else
+        StrBuf build_root = str_copy(DRAWIT_SOURCE_DIR "/build/");
+        if (exe_dir.len() >= build_root.len()) {
+            dev = true;
+            for (usize i = 0; i < build_root.len() && dev; i++) {
+                char a = exe_dir.c_str()[i], b = build_root.c_str()[i];
+                if (a == '\\') a = '/';
+                if (b == '\\') b = '/';
+                if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+                if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+                dev = a == b;
+            }
+        }
+#endif
         StrBuf src = str_copy(DRAWIT_SOURCE_DIR "/data");
         StrBuf probe = str_copy(src.str());
         probe.append("/shaders/ui2d.hlsl");
-        if (plat::file_exists(probe.str())) data_dir = static_cast<StrBuf&&>(src);
+        if (dev && plat::file_exists(probe.str())) data_dir = static_cast<StrBuf&&>(src);
     }
-#endif
     StrBuf user_dir;
     if (args.has("--user-dir")) {
         user_dir.set(args.value("--user-dir"));

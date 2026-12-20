@@ -258,6 +258,13 @@ struct Builder {
     const TrackWorld& w;
     const CircuitDetail* d;
     Region region = Region::Central;
+    // Landscape file's buildings (rgba; counts 0 = the region's colours), roof style (-1 built in,
+    // 0 pitched, 1 flat, 2 mixed with pitched_share) and the height of buildings without a tagged one.
+    u32 walls[LANDSCAPE_MAX_COLORS], roofs[LANDSCAPE_MAX_COLORS];
+    u32 wall_count = 0, roof_count = 0;
+    i8 roof_style = -1;
+    f32 pitched_share = 1.0f;
+    f32 height_scale = 1.0f;
     Grid8 leaf;            // woods' leaf type: 0 none, 1 needle, 2 broad, 3 mixed
     Array<u8> leaf_cells;
 
@@ -772,16 +779,23 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
         case Region::Desert: walls = WALLS_DESERT; break;
         default: walls = WALLS_OTHER; break;
     }
+    u32 nwalls = 6;
+    if (b.wall_count) walls = b.walls, nwalls = b.wall_count;
     bool tiles = b.region == Region::Mediterranean || b.region == Region::Central || b.region == Region::Tropical;
+    // Pitched roofs: the landscape file's colours, else tiles or slate by region.
+    auto roof_color = [&](u32 hh, bool slate) {
+        if (b.roof_count) return pick(b.roofs, b.roof_count, hh);
+        return slate ? pick(ROOFS_SLATE, 4, hh) : pick(ROOFS_TILE, 4, hh);
+    };
     switch (style) {
         case BuildingStyle::House:
-            bd.wall = pick(walls, 6, h1);
-            bd.roof = tiles ? pick(ROOFS_TILE, 4, h2) : pick(ROOFS_SLATE, 4, h2);
+            bd.wall = pick(walls, nwalls, h1);
+            bd.roof = roof_color(h2, !tiles);
             bd.bay = 2.8f + 0.6f * unit(h2);
             bd.floor_h = 3.0f;
             break;
         case BuildingStyle::Apartment:
-            bd.wall = pick(walls, 6, h1);
+            bd.wall = pick(walls, nwalls, h1);
             bd.roof = pick(ROOFS_FLAT, 4, h2);
             bd.bay = 3.0f + 0.8f * unit(h2);
             bd.floor_h = 3.1f;
@@ -799,12 +813,12 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
             break;
         case BuildingStyle::Shed:
         case BuildingStyle::Canopy:
-            bd.wall = style == BuildingStyle::Canopy ? rgba(200, 200, 198) : scale_rgb(pick(walls, 6, h1), 0.92f);
-            bd.roof = tiles ? pick(ROOFS_TILE, 4, h2) : pick(ROOFS_SLATE, 4, h2);
+            bd.wall = style == BuildingStyle::Canopy ? rgba(200, 200, 198) : scale_rgb(pick(walls, nwalls, h1), 0.92f);
+            bd.roof = roof_color(h2, !tiles);
             break;
         case BuildingStyle::Church:
-            bd.wall = pick(walls, 3, h1);
-            bd.roof = tiles ? pick(ROOFS_TILE, 4, h2) : rgba(70, 74, 84);
+            bd.wall = pick(walls, Min(nwalls, 3u), h1);
+            bd.roof = b.roof_count ? pick(b.roofs, b.roof_count, h2) : tiles ? pick(ROOFS_TILE, 4, h2) : rgba(70, 74, 84);
             break;
         case BuildingStyle::Tower:
             bd.wall = pick(STONE, 3, h1);
@@ -826,9 +840,24 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
                         (((style == BuildingStyle::Apartment || style == BuildingStyle::Office || style == BuildingStyle::House ||
                            style == BuildingStyle::Shed) && area < 2500.0f) ||
                          (style == BuildingStyle::Industrial && area < 1400.0f));
+    if (b.roof_style >= 0 && !flat_tag && !pitched_tag) {
+        // The landscape file's roofs: pitched on houses, small blocks, sheds and barns (as in the Eifel),
+        // flat, or a share of them pitched.
+        bool candidate = h < 22.0f && (((style == BuildingStyle::Apartment || style == BuildingStyle::Office ||
+                                         style == BuildingStyle::House || style == BuildingStyle::Shed) && area < 2500.0f) ||
+                                       (style == BuildingStyle::Industrial && area < 1400.0f));
+        upland_pitch = false;
+        want_pitch = false;
+        if (candidate && (b.roof_style == 0 || (b.roof_style == 2 && unit(hash3(hseed, 0x9u, 0x7e1u)) < b.pitched_share))) {
+            want_pitch = true;
+            if (style != BuildingStyle::House && style != BuildingStyle::Shed) bd.roof = roof_color(h2, true);
+        } else if (style == BuildingStyle::House || style == BuildingStyle::Shed) {
+            bd.roof = pick(ROOFS_FLAT, 4, h2);
+        }
+    }
     if (upland_pitch) {
         want_pitch = true;
-        bd.roof = pick(ROOFS_SLATE, 4, h2);
+        bd.roof = roof_color(h2, true);
     }
     if (style == BuildingStyle::Tower) want_pitch = false;
     if (style == BuildingStyle::Church) want_pitch = true;
@@ -919,7 +948,7 @@ void build_buildings(Builder& b) {
         if (fp.count < 3) continue;
         f32 area = fabsf(polygon_area(fp.data, fp.count));
         Str t = b.type(sh.type);
-        f32 h = sh.h > 0.5f ? Min(sh.h, 320.0f) : (pit ? 8.0f : 6.0f);
+        f32 h = sh.h > 0.5f ? Min(sh.h, 320.0f) : (pit ? 8.0f : 6.0f * b.height_scale);
         BuildingStyle st = style_of(t, area, h, pit);
         if (st == BuildingStyle::Canopy && sh.h <= 0.5f) h = 4.5f;
         Vec2 c(0, 0);
@@ -1007,6 +1036,68 @@ void build_stands(Builder& b) {
 
 // ---- Trees from the map
 
+// How a landscape file's species looks: the tree mesh it uses, its size and its leaves' tint.
+struct SpeciesLook {
+    TreeKind kind;
+    f32 height, width;
+    f32 r, g, b;
+};
+const SpeciesLook SPECIES_LOOK[(int)TreeSpecies::Count] = {
+    {TreeKind::Conifer, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},    // spruce
+    {TreeKind::Conifer, 1.00f, 1.08f, 0.92f, 0.96f, 1.00f},    // fir: a little wider and darker
+    {TreeKind::Conifer, 0.95f, 1.30f, 1.06f, 1.02f, 0.88f},    // pine: wider crown, yellower
+    {TreeKind::Broadleaf, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},  // beech
+    {TreeKind::Broadleaf, 0.92f, 1.12f, 0.95f, 0.95f, 0.90f},  // oak: broad, darker
+    {TreeKind::Broadleaf, 0.95f, 0.72f, 1.15f, 1.12f, 0.95f},  // birch: slim, light
+    {TreeKind::Broadleaf, 1.25f, 0.45f, 1.05f, 1.08f, 0.95f},  // poplar: tall and narrow
+    {TreeKind::Broadleaf, 1.05f, 1.15f, 1.05f, 1.05f, 0.95f},  // plane
+    {TreeKind::Palm, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},       // palm
+    {TreeKind::Conifer, 0.85f, 0.48f, 0.85f, 0.92f, 0.85f},    // cypress: a dark column
+    {TreeKind::Broadleaf, 0.50f, 0.85f, 1.12f, 1.00f, 1.18f},  // olive: small, grey-green
+    {TreeKind::Broadleaf, 1.20f, 0.80f, 1.05f, 1.00f, 1.12f},  // eucalyptus: tall, blue-grey
+    {TreeKind::Broadleaf, 0.90f, 1.05f, 1.00f, 1.00f, 0.95f},  // maple
+    {TreeKind::Bush, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},       // scrub
+    {TreeKind::Bush, 0.80f, 0.55f, 0.90f, 1.00f, 0.90f},       // cactus
+};
+
+enum SpeciesGroup { GROUP_NEEDLE, GROUP_BROAD, GROUP_PALM, GROUP_LOW };
+SpeciesGroup group_of(TreeSpecies k) {
+    TreeKind kind = SPECIES_LOOK[(int)k].kind;
+    return kind == TreeKind::Conifer ? GROUP_NEEDLE : kind == TreeKind::Broadleaf ? GROUP_BROAD : kind == TreeKind::Palm ? GROUP_PALM : GROUP_LOW;
+}
+f32 group_share(const Scenery& s, SpeciesGroup g) {
+    f32 sum = 0;
+    for (const LandscapeSpecies& sp : s.species)
+        if (group_of(sp.kind) == g) sum += sp.share;
+    return sum;
+}
+
+// A species of the group, weighted by the shares (Count when the file has none in it).
+TreeSpecies pick_species(const Scenery& s, SpeciesGroup g, u32 h) {
+    f32 total = group_share(s, g);
+    if (total <= 0.0f) return TreeSpecies::Count;
+    f32 r = unit(h) * total;
+    TreeSpecies last = TreeSpecies::Count;
+    for (const LandscapeSpecies& sp : s.species) {
+        if (group_of(sp.kind) != g) continue;
+        last = sp.kind;
+        if (r < sp.share) return sp.kind;
+        r -= sp.share;
+    }
+    return last;
+}
+
+// Size and tint of a species on a tree made for its mesh kind.
+void apply_species(SceneryTree* t, TreeSpecies k) {
+    if (k == TreeSpecies::Count) return;
+    const SpeciesLook& l = SPECIES_LOOK[(int)k];
+    t->height *= l.height;
+    t->width *= l.width;
+    u32 c = t->color;
+    auto ch = [](u32 v, f32 f) { return (u32)Clamp((f32)v * f + 0.5f, 0.0f, 255.0f); };
+    t->color = ch(c & 255u, l.r) | (ch((c >> 8) & 255u, l.g) << 8) | (ch((c >> 16) & 255u, l.b) << 16) | (c & 0xFF000000u);
+}
+
 TreeKind pick_kind(const Scenery& s, u32 h, bool wood, u8 leaf) {
     f32 r = unit(h);
     if (wood) {
@@ -1017,6 +1108,39 @@ TreeKind pick_kind(const Scenery& s, u32 h, bool wood, u8 leaf) {
     }
     if (r < s.palm_share) return TreeKind::Palm;
     return unit(h * 0x9e3779b9u) < s.conifer_share * 0.5f ? TreeKind::Conifer : TreeKind::Broadleaf;
+}
+
+// A tree of the landscape file's species: the kind as pick_kind decides it (conifer_share and palm_share
+// come from the species), then a species of that kind. low: scrub land (bushes).
+TreeSpecies pick_tree_species(const Scenery& s, u32 h, bool wood, u8 leaf, bool low, TreeKind* kind) {
+    if (low) {
+        // Scrub land: mostly the file's low species (or bushes), some of its trees.
+        if (rnd(h, 14, 0x9u) < 0.8f) {
+            *kind = TreeKind::Bush;
+            return pick_species(s, GROUP_LOW, hash3(h, 16u, 0xdu));
+        }
+    } else if (!wood && unit(hash3(h, 17u, 0xfu)) < group_share(s, GROUP_LOW)) {
+        // Open land: the file's scrub and cacti among the scattered trees.
+        *kind = TreeKind::Bush;
+        return pick_species(s, GROUP_LOW, hash3(h, 16u, 0xdu));
+    }
+    *kind = pick_kind(s, hash3(h, 15u, 0xbu), wood, leaf);
+    SpeciesGroup g = *kind == TreeKind::Conifer ? GROUP_NEEDLE : *kind == TreeKind::Palm ? GROUP_PALM : GROUP_BROAD;
+    TreeSpecies k = pick_species(s, g, hash3(h, 18u, 0x11u));
+    if (k == TreeSpecies::Count && wood) {
+        // Woods of a kind the file does not list (a map's leaf tag): its other trees.
+        k = pick_species(s, g == GROUP_NEEDLE ? GROUP_BROAD : GROUP_NEEDLE, hash3(h, 18u, 0x11u));
+        if (k == TreeSpecies::Count) k = pick_species(s, GROUP_PALM, hash3(h, 18u, 0x11u));
+        if (k != TreeSpecies::Count) *kind = SPECIES_LOOK[(int)k].kind;
+    }
+    return k;
+}
+
+// A tree's tint times the landscape's crown factor.
+u32 tint_color(u32 c, Vec3 k) {
+    if (k.x == 1.0f && k.y == 1.0f && k.z == 1.0f) return c;
+    auto ch = [](u32 v, f32 f) { return (u32)Clamp((f32)v * f + 0.5f, 0.0f, 255.0f); };
+    return ch(c & 255u, k.x) | (ch((c >> 8) & 255u, k.y) << 8) | (ch((c >> 16) & 255u, k.z) << 16) | (c & 0xFF000000u);
 }
 
 SceneryTree make_tree(TreeKind kind, Vec3 pos, u32 h, bool wood) {
@@ -1066,7 +1190,17 @@ bool tree_spot_free(const Scenery& s, Vec2 q, f32 crown) {
 void add_fixed_tree(Builder& b, Vec2 q, u32 h, bool row) {
     Scenery& s = b.s;
     TreeKind kind = pick_kind(s, h, false, 0);
+    TreeSpecies sp = TreeSpecies::Count;
+    if (s.species.count) {
+        // Rows and single trees: the file's trees (no scrub).
+        SpeciesGroup g = kind == TreeKind::Conifer ? GROUP_NEEDLE : kind == TreeKind::Palm ? GROUP_PALM : GROUP_BROAD;
+        sp = pick_species(s, g, hash3(h, 18u, 0x11u));
+    }
     SceneryTree t = make_tree(kind, Vec3(0, 0, 0), h, false);
+    apply_species(&t, sp);
+    t.height *= s.tree_height;
+    t.width *= s.tree_height;
+    t.color = tint_color(t.color, s.crown_tint);
     if (!tree_spot_free(s, q, t.width)) return;
     Vec3 pos = track_to_world(q);
     pos.y = ground(s, q) - 0.15f;
@@ -1441,6 +1575,38 @@ void scenery_build(const TrackWorld& w, const CircuitDetail* detail, Scenery* ou
         s.clumped = true;
     }
 
+    // The landscape file over the region's look.
+    if (real && detail->landscape.valid) {
+        const Landscape& l = detail->landscape;
+        auto to_rgba = [](Vec3 c) { return rgba((u32)(c.x * 255.0f + 0.5f), (u32)(c.y * 255.0f + 0.5f), (u32)(c.z * 255.0f + 0.5f)); };
+        for (u32 i = 0; i < l.wall_count; i++) b.walls[i] = to_rgba(l.walls[i]);
+        for (u32 i = 0; i < l.roof_count; i++) b.roofs[i] = to_rgba(l.roofs[i]);
+        b.wall_count = l.wall_count;
+        b.roof_count = l.roof_count;
+        b.roof_style = l.roof_style;
+        if (l.pitched_share >= 0.0f) {
+            b.pitched_share = l.pitched_share;
+            if (b.roof_style < 0) b.roof_style = 2;
+        }
+        b.height_scale = l.height_scale;
+        if (l.species.count) {
+            s.species.copy_from(l.species);
+            f32 needle = group_share(s, GROUP_NEEDLE), broad = group_share(s, GROUP_BROAD), palm = group_share(s, GROUP_PALM);
+            if (needle + broad > 0.0f) s.conifer_share = needle / (needle + broad);
+            // Palms among the scattered trees (pick_kind) as their share of the trees.
+            s.palm_share = needle + broad + palm > 0.0f ? palm / (needle + broad + palm) : 0.0f;
+            if (needle + broad <= 0.0f && palm > 0.0f) s.conifer_share = 0.0f;
+        }
+        s.tree_density = l.tree_density;
+        s.tree_height = l.tree_height;
+        if (l.clumped >= 0) s.clumped = l.clumped != 0;
+        if (l.has_canopy_near) {
+            // The leaves' average colour: the meshes' greens times the trees' tints (about 0.87).
+            const Vec3 ref = Vec3(67.0f, 105.0f, 53.0f) * (0.866f / 255.0f);
+            s.crown_tint = Vec3(l.canopy_near.x / ref.x, l.canopy_near.y / ref.y, l.canopy_near.z / ref.z);
+        }
+    }
+
     if (real) {
         build_leaf_raster(b);
         build_pit_lanes(b);
@@ -1508,6 +1674,7 @@ void scenery_chunk_trees(const Scenery& s, i32 cx, i32 cy, SceneryDensity d, Arr
                 case TerrainLand::Farmland: p = 0.003f; break;
                 default: p = 0; break;
             }
+            p *= s.tree_density;
             if (p > 0.0f && !wood && s.clumped) {
                 // Open land of wooded hills: no lone trees scattered over the meadows (that reads as
                 // savanna), but copses and hedgerows.
@@ -1519,9 +1686,19 @@ void scenery_chunk_trees(const Scenery& s, i32 cx, i32 cy, SceneryDensity d, Arr
             if (m & (0x0F | SCENERY_TV_VIEW)) continue;
             // Leaf type: the detail area's woods (mask bits), else the wide raster or the landscape preset.
             if (wood && s.real && !((m >> 4) & 3)) m |= (u8)(terrain_leaf(t, q) << 4);
-            TreeKind kind = land == TerrainLand::Scrub ? (rnd(h, 14, 0x9u) < 0.8f ? TreeKind::Bush : TreeKind::Broadleaf)
-                                                       : pick_kind(s, hash3(h, 15u, 0xbu), wood, (u8)((m >> 4) & 3));
+            TreeKind kind;
+            TreeSpecies sp = TreeSpecies::Count;
+            if (s.species.count) {
+                sp = pick_tree_species(s, h, wood, (u8)((m >> 4) & 3), land == TerrainLand::Scrub, &kind);
+            } else {
+                kind = land == TerrainLand::Scrub ? (rnd(h, 14, 0x9u) < 0.8f ? TreeKind::Bush : TreeKind::Broadleaf)
+                                                  : pick_kind(s, hash3(h, 15u, 0xbu), wood, (u8)((m >> 4) & 3));
+            }
             SceneryTree tr = make_tree(kind, Vec3(0, 0, 0), h, wood);
+            apply_species(&tr, sp);
+            tr.height *= s.tree_height;
+            tr.width *= s.tree_height;
+            tr.color = tint_color(tr.color, s.crown_tint);
             if (wood) {
                 tr.height *= s.wood_height;
                 tr.width *= s.wood_width;

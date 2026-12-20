@@ -1,0 +1,40 @@
+{
+  "region": "Baku, Absheron semi-desert coast",
+  "note": "Baku City Circuit, Azerbaijan: a street circuit on the south side of the Absheron peninsula, around the walled Old City (Icherisheher) and along Neftchilar Avenue and the Baku Boulevard on the Caspian bay (about -28 m, below sea level). The city rises in an amphitheatre from the bay to the bare limestone and clay plateau of Highland Park (Dagustu), with the Flame Towers on top; south-west lie the dry ridges and oil derricks of Bibiheybat. Climate is dry subtropical semi-desert with hot, dusty, windy summers (khazri wind): outside irrigated parks the ground is burnt grey-brown wormwood and saltwort steppe on pale clay and limestone. Planted greenery: Eldar and Koch pines (the commonest city tree), oriental plane, mulberry and elm along streets, olive groves across Absheron, cypresses and a few Washingtonia and fan palms, oleander and tamarisk shrubs on the Boulevard. Buildings are cream to golden-ochre Absheron limestone (Old City walls, oil-boom mansions, Stalinist blocks) and grey-white Soviet panel blocks; flat roofs dominate, many old houses with later pitched sheet-metal roofs (red-brown, grey, green). Murky grey-green Caspian, pale dusty haze. Sources: OpenStreetMap, Copernicus DEM GLO-90, Wikipedia (Baku; Architecture of Baku; Absheron Peninsula), bulvar.gov.az (Boulevard greenery), FAO AGRIS papers on Absheron ornamental and coniferous plants.",
+  "ground": {
+    "grass": [60, 84, 34],
+    "meadow": [116, 112, 70],
+    "field": [130, 118, 80],
+    "forest_floor": [112, 100, 74],
+    "scrub": [152, 136, 106],
+    "sand": [178, 162, 126],
+    "rock": [162, 148, 122],
+    "urban": [150, 142, 126],
+    "untagged": "scrub"
+  },
+  "trees": {
+    "species": [
+      {"kind": "pine", "share": 0.34},
+      {"kind": "plane", "share": 0.14},
+      {"kind": "olive", "share": 0.16},
+      {"kind": "oak", "share": 0.06},
+      {"kind": "cypress", "share": 0.08},
+      {"kind": "palm", "share": 0.06},
+      {"kind": "scrub", "share": 0.16}
+    ],
+    "density": 0.8,
+    "height": 0.8,
+    "clumped": true
+  },
+  "canopy": { "near": [64, 82, 46], "far": [96, 100, 70] },
+  "buildings": {
+    "walls": [[222, 200, 158], [208, 184, 140], [232, 220, 196], [196, 192, 182], [214, 208, 196], [226, 206, 170], [196, 172, 128]],
+    "roofs": [[128, 66, 52], [150, 152, 150], [96, 112, 88], [166, 86, 64], [118, 116, 112]],
+    "roof_style": "mixed",
+    "pitched_share": 0.3,
+    "height_scale": 1.5
+  },
+  "haze": { "density": 0.00024, "color": [210, 210, 204] },
+  "water": [44, 90, 96],
+  "sky_tint": [228, 232, 236]
+}

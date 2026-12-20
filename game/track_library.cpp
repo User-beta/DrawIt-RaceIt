@@ -163,6 +163,16 @@ bool track_detail_load(const TrackInfo& t, CircuitDetail* out) {
     }
     if (out->track_h.count && out->track_h.count != t.points.count)
         LOG_WARN("Detail file of %s: %u heights for %u points", t.id.c_str(), out->track_h.count, t.points.count);
+    // The regional look (optional; without it the circuit keeps the built-in look of its region).
+    StrBuf lpath = str_format("%s/tracks/world/landscape/%s.json", StrBuf(plat::game_data_dir()).c_str(), t.id.c_str());
+    StrBuf ltext;
+    if (plat::file_exists(lpath.str()) && plat::file_read_text(lpath.str(), &ltext)) {
+        StrBuf lerr;
+        if (landscape_parse(ltext.str(), &out->landscape, &lerr))
+            LOG_INFO("Landscape of %s: %s", t.id.c_str(), out->landscape.region.len() ? out->landscape.region.c_str() : "(no region name)");
+        else
+            LOG_WARN("Landscape file of %s: %s", t.id.c_str(), lerr.c_str());
+    }
     return true;
 }
 

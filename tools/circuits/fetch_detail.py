@@ -15,7 +15,8 @@ Two open-data sources, read with the Python standard library only:
 
     py -3 -I tools/circuits/fetch_detail.py              fetch what is not cached yet
     py -3 -I tools/circuits/fetch_detail.py monza spa    fetch (again) only the given ids
-    options: --osm-only, --dem-only, --wide-only, --endpoint <url>
+    options: --osm-only, --dem-only, --wide-only, --endpoint <url>, --no-retry (no second pass for the
+             circuits that failed)
 
 Wide surroundings: a circuit with "wide_m" in circuits.json (the Nordschleife: 7000) also gets the
 landscape out to that distance from the track (bounding box plus wide_m): heights, land use, woods,
@@ -93,7 +94,44 @@ def area_of(c, track, margin):
 # ---------------------------------------------------------------------------------------------
 # Overpass
 
+class OverpassTurn:
+    """Only one process on this machine talks to the Overpass servers at a time (several circuits can
+    be fetched in parallel by separate processes; they queue here). The lock is held for one request
+    and released, so the queue moves round-robin. A lock left by a crashed process is freed by the OS."""
+
+    def __enter__(self):
+        import msvcrt
+        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+        self.f = open(os.path.join(os.path.dirname(CACHE), "overpass.lock"), "a+b")
+        waited = False
+        while True:
+            try:
+                self.f.seek(0)
+                msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                if not waited:
+                    print("    waiting for our turn on the Overpass servers...", flush=True)
+                    waited = True
+                time.sleep(2)
+        time.sleep(1.0)  # a short pause between requests from different processes
+        return self
+
+    def __exit__(self, *exc):
+        import msvcrt
+        try:
+            self.f.seek(0)
+            msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
+        finally:
+            self.f.close()
+
+
 def post_overpass(query, endpoints):
+    with OverpassTurn():
+        return _post_overpass(query, endpoints)
+
+
+def _post_overpass(query, endpoints):
     data = urllib.parse.urlencode({"data": query}).encode("utf-8")
     last = None
     for attempt in range(10):
@@ -169,29 +207,40 @@ def corner_query(points):
     return "[out:json][timeout:300];\n" + "\n".join(parts)
 
 
-# The wide surroundings: only what shapes the landscape seen from far away.
+# The wide surroundings: only what shapes the landscape seen from far away. The first groups cover the
+# whole wide area; WIDE_NEAR_GROUPS (buildings and small roads, by far the biggest part in towns) only
+# "wide_bld_m" around the track (default 3000 m: the game draws buildings up to ~2.6 km from the camera).
 WIDE_WAY_GROUPS = [
-    """way[highway~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street)$"];
+    """way[highway~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link)$"];
   way[railway~"^(rail|light_rail|narrow_gauge|preserved)$"];
-  way[waterway~"^(river|canal)$"];""",
-    """way[building];""",
+  way[waterway~"^(river|canal)$"];
+  way[natural=coastline];""",
     """way[landuse];
-  way[natural~"^(wood|scrub|heath|grassland|water|wetland|bare_rock|scree)$"];
+  way[natural~"^(wood|scrub|heath|grassland|water|wetland|bare_rock|scree|sand|beach)$"];
   way[landcover];
-  way[leisure~"^(park|golf_course|pitch|garden|recreation_ground)$"];""",
+  way[leisure~"^(park|golf_course|pitch|garden|recreation_ground|nature_reserve)$"];""",
 ]
+WIDE_NEAR_GROUPS = [
+    """way[highway~"^(unclassified|residential|living_street)$"];
+  way[building];""",
+]
+WIDE_BLD_M = 3000.0
 
 
-def fetch_osm(c, track, endpoints, margin=FETCH_MARGIN, keep_margin=MARGIN, groups=None, suffix=""):
+def fetch_osm(c, track, endpoints, margin=FETCH_MARGIN, keep_margin=MARGIN, groups=None, suffix="", near=None):
+    """near: (groups, margin) fetched over a smaller area (the wide surroundings' buildings)."""
     (_, bbox) = area_of(c, track, margin)
     base = os.path.join(CACHE, c["id"] + suffix)
     t0 = time.time()
     ways = None
-    groups = groups or WAY_GROUPS
-    for i, group in enumerate(groups):
+    groups = [(g, bbox) for g in (groups or WAY_GROUPS)]
+    if near:
+        nb = area_of(c, track, min(near[1], margin))[1]
+        groups += [(g, nb) for g in near[0]]
+    for i, (group, gbox) in enumerate(groups):
         if i:
             time.sleep(8)
-        part = post_overpass(ways_query(bbox, group, i == 0 and not suffix), endpoints)
+        part = post_overpass(ways_query(gbox, group, i == 0 and not suffix), endpoints)
         if ways is None:
             ways = part
         else:
@@ -405,6 +454,13 @@ def read_dem(pattern, s, w, n, e):
 def main():
     with open(os.path.join(HERE, "circuits.json"), encoding="utf-8") as f:
         circuits = json.load(f)["circuits"]
+        # Per-circuit overrides (tools/circuits/wide/<id>.json, e.g. {"wide_m": 5000}): lets circuits be
+        # tuned in parallel without everyone editing circuits.json.
+        for _c in circuits:
+            _o = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wide", _c["id"] + ".json")
+            if os.path.exists(_o):
+                with open(_o, encoding="utf-8") as _f:
+                    _c.update(json.load(_f))
     args = sys.argv[1:]
     endpoints = ENDPOINTS
     if "--endpoint" in args:
@@ -437,11 +493,21 @@ def main():
                 if only or not os.path.exists(base + ".wide.dem.json"):
                     fetch_dem(c, track, wide + 300.0, ".wide")
                 if only or not os.path.exists(base + ".wide.rel.json"):
-                    fetch_osm(c, track, endpoints, wide + 300.0, wide, WIDE_WAY_GROUPS, ".wide")
+                    near = (WIDE_NEAR_GROUPS, float(c.get("wide_bld_m", WIDE_BLD_M)) + 300.0)
+                    fetch_osm(c, track, endpoints, wide + 300.0, wide, WIDE_WAY_GROUPS, ".wide", near)
                     time.sleep(10)
-        except RuntimeError as e:
+        except Exception as e:  # network, server or data trouble: report and go on with the others
             print("%-14s SKIPPED: %s (run again later to retry)" % (c["id"], e), flush=True)
             failed.append(c["id"])
+    if failed and "--no-retry" not in args:
+        # One more pass later in the run: the public servers are often only busy for a while.
+        print("Retrying in 5 minutes: " + ", ".join(failed), flush=True)
+        time.sleep(300)
+        retry = [f for f in failed if "(" not in f]  # not the ones without a track file
+        if retry:
+            import subprocess
+            opts = [a for a in sys.argv[1:] if a.startswith("--")]
+            sys.exit(subprocess.call([sys.executable, "-I", os.path.abspath(__file__), "--no-retry"] + opts + retry))
     if failed:
         print("Not fetched: " + ", ".join(failed), flush=True)
         sys.exit(1)

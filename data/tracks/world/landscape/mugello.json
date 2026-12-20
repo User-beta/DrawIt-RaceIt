@@ -1,0 +1,41 @@
+{
+  "region": "Mugello valley, Tuscan Apennine foothills (late May)",
+  "ground": {
+    "grass": [62, 92, 27],
+    "meadow": [72, 96, 32],
+    "field": [104, 102, 46],
+    "forest_floor": [56, 46, 26],
+    "scrub": [74, 86, 36],
+    "sand": [156, 146, 124],
+    "rock": [84, 88, 52],
+    "urban": [104, 98, 84],
+    "untagged": "forest"
+  },
+  "trees": {
+    "species": [
+      {"kind": "oak", "share": 0.48},
+      {"kind": "chestnut", "share": 0.16},
+      {"kind": "beech", "share": 0.08},
+      {"kind": "maple", "share": 0.06},
+      {"kind": "poplar", "share": 0.06},
+      {"kind": "cypress", "share": 0.04},
+      {"kind": "pine", "share": 0.05},
+      {"kind": "olive", "share": 0.03},
+      {"kind": "scrub", "share": 0.01}
+    ],
+    "density": 1.1,
+    "height": 0.95,
+    "clumped": true
+  },
+  "canopy": { "near": [62, 88, 36], "far": [54, 76, 32] },
+  "buildings": {
+    "walls": [[214, 196, 158], [226, 206, 166], [200, 172, 128], [186, 160, 124], [232, 220, 192], [212, 178, 132], [170, 150, 120], [222, 190, 150]],
+    "roofs": [[166, 86, 58], [152, 80, 56], [178, 100, 68], [138, 78, 58], [160, 96, 70]],
+    "roof_style": "mixed",
+    "pitched_share": 0.85,
+    "height_scale": 1.25
+  },
+  "haze": { "density": 0.00017, "color": [204, 214, 226] },
+  "water": [50, 62, 50],
+  "sky_tint": [248, 250, 255]
+}

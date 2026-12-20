@@ -1,0 +1,36 @@
+{
+  "region": "Ardennes forest",
+  "ground": {
+    "grass": [50, 92, 26],
+    "meadow": [48, 90, 30],
+    "field": [70, 92, 30],
+    "forest_floor": [42, 38, 22],
+    "scrub": [62, 74, 32],
+    "sand": [150, 132, 102],
+    "rock": [78, 78, 80],
+    "urban": [74, 84, 58],
+    "untagged": "forest"
+  },
+  "trees": {
+    "species": [
+      {"kind": "spruce", "share": 0.52},
+      {"kind": "fir", "share": 0.10},
+      {"kind": "beech", "share": 0.20},
+      {"kind": "oak", "share": 0.12},
+      {"kind": "birch", "share": 0.06}
+    ],
+    "density": 1.05,
+    "height": 1.0,
+    "clumped": true
+  },
+  "buildings": {
+    "walls": [[236, 234, 228], [222, 218, 208], [128, 124, 118], [104, 100, 96], [214, 204, 186], [176, 168, 156]],
+    "roofs": [[58, 62, 70], [70, 74, 82], [52, 54, 60], [84, 86, 92], [112, 62, 46]],
+    "roof_style": "pitched",
+    "pitched_share": 0.85,
+    "height_scale": 1.0
+  },
+  "haze": { "density": 0.00012, "color": [200, 212, 226] },
+  "water": [42, 46, 40],
+  "sky_tint": [240, 243, 248]
+}

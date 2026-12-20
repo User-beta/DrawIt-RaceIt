@@ -1,0 +1,39 @@
+{
+  "region": "Valles Oriental, Catalan pre-coastal plain (late May / June)",
+  "ground": {
+    "grass": [70, 92, 34],
+    "meadow": [100, 98, 50],
+    "field": [128, 108, 64],
+    "forest_floor": [86, 72, 48],
+    "scrub": [84, 86, 48],
+    "sand": [168, 148, 112],
+    "rock": [132, 118, 98],
+    "urban": [112, 106, 94],
+    "untagged": "scrub"
+  },
+  "trees": {
+    "species": [
+      {"kind": "pine", "share": 0.46},
+      {"kind": "oak", "share": 0.28},
+      {"kind": "plane", "share": 0.07},
+      {"kind": "poplar", "share": 0.06},
+      {"kind": "cypress", "share": 0.04},
+      {"kind": "olive", "share": 0.04},
+      {"kind": "scrub", "share": 0.05}
+    ],
+    "density": 0.85,
+    "height": 0.9,
+    "clumped": true
+  },
+  "canopy": { "near": [58, 80, 40], "far": [54, 70, 42] },
+  "buildings": {
+    "walls": [[236, 228, 210], [226, 210, 178], [214, 190, 150], [240, 236, 226], [200, 176, 140], [222, 200, 168], [188, 128, 92], [206, 204, 198]],
+    "roofs": [[170, 88, 58], [156, 82, 56], [182, 104, 72], [146, 92, 70], [128, 116, 108]],
+    "roof_style": "mixed",
+    "pitched_share": 0.55,
+    "height_scale": 1.2
+  },
+  "haze": { "density": 0.00018, "color": [212, 218, 226] },
+  "water": [50, 70, 64],
+  "sky_tint": [252, 252, 255]
+}

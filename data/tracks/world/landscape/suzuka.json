@@ -1,0 +1,38 @@
+{
+  "region": "Ise plain hills, Mie (early spring)",
+  "ground": {
+    "grass": [76, 88, 36],
+    "meadow": [100, 94, 52],
+    "field": [96, 82, 58],
+    "forest_floor": [50, 44, 28],
+    "scrub": [68, 78, 36],
+    "sand": [176, 164, 136],
+    "rock": [104, 100, 92],
+    "urban": [96, 96, 88],
+    "untagged": "meadow"
+  },
+  "trees": {
+    "species": [
+      {"kind": "oak", "share": 0.32},
+      {"kind": "cypress", "share": 0.22},
+      {"kind": "pine", "share": 0.22},
+      {"kind": "fir", "share": 0.10},
+      {"kind": "maple", "share": 0.08},
+      {"kind": "birch", "share": 0.06}
+    ],
+    "density": 1.15,
+    "height": 0.95,
+    "clumped": true
+  },
+  "canopy": { "near": [56, 78, 44], "far": [46, 62, 42] },
+  "buildings": {
+    "walls": [[228, 226, 218], [216, 208, 190], [192, 192, 188], [204, 192, 168], [178, 184, 188], [150, 128, 104]],
+    "roofs": [[70, 74, 82], [50, 52, 56], [60, 72, 96], [98, 80, 66], [122, 86, 64], [136, 138, 140]],
+    "roof_style": "mixed",
+    "pitched_share": 0.78,
+    "height_scale": 1.0
+  },
+  "haze": { "density": 0.00026, "color": [202, 210, 218] },
+  "water": [50, 70, 70],
+  "sky_tint": [238, 242, 248]
+}

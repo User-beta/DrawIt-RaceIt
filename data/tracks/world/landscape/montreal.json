@@ -1,0 +1,40 @@
+{
+  "region": "St. Lawrence islands, Montreal",
+  "ground": {
+    "grass": [78, 120, 46],
+    "meadow": [104, 134, 64],
+    "field": [122, 138, 74],
+    "forest_floor": [60, 72, 40],
+    "scrub": [92, 112, 60],
+    "sand": [196, 182, 146],
+    "rock": [104, 106, 90],
+    "urban": [126, 124, 120],
+    "untagged": "grass"
+  },
+  "trees": {
+    "species": [
+      {"kind": "oak", "share": 0.30},
+      {"kind": "maple", "share": 0.28},
+      {"kind": "poplar", "share": 0.12},
+      {"kind": "plane", "share": 0.05},
+      {"kind": "birch", "share": 0.06},
+      {"kind": "beech", "share": 0.04},
+      {"kind": "spruce", "share": 0.10},
+      {"kind": "pine", "share": 0.05}
+    ],
+    "density": 1.1,
+    "height": 1.05,
+    "clumped": true
+  },
+  "canopy": { "near": [62, 98, 42], "far": [80, 102, 76] },
+  "buildings": {
+    "walls": [[150, 76, 58], [122, 82, 64], [170, 164, 152], [198, 186, 162], [100, 114, 126], [212, 210, 204], [140, 96, 72]],
+    "roofs": [[178, 178, 174], [72, 72, 74], [198, 200, 202], [88, 86, 84], [104, 84, 70], [108, 150, 132]],
+    "roof_style": "mixed",
+    "pitched_share": 0.3,
+    "height_scale": 1.0
+  },
+  "haze": { "density": 0.0002, "color": [184, 198, 214] },
+  "water": [50, 84, 96],
+  "sky_tint": [236, 242, 252]
+}
