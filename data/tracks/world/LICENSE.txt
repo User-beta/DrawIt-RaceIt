@@ -34,7 +34,26 @@ from two open sources:
    linked from the registry page (notices under "User Obligations"):
    https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM
    Citation asked by the registry: Copernicus Digital Elevation Model (DEM) was accessed on
-   2026-12-11 and 2026-12-12 from https://registry.opendata.aws/copernicus-dem.
+   2026-12-11, 2026-12-12, 2026-12-13, 2026-12-19 and 2026-12-20 from
+   https://registry.opendata.aws/copernicus-dem.
    Data DOI: https://doi.org/10.5270/ESA-c5d3d65
    The organisations in charge of the Copernicus programme by law or by delegation do not incur
    any liability for any use of the Copernicus DEM.
+
+Wide surroundings (the "wide" section of every detail/*.json)
+
+Every built-in circuit's detail file also carries the land out to 4-7 km around the track (heights
+on a 60 m grid, land use on a 25 m grid, buildings, main roads and railways), made by
+tools/circuits/fetch_detail.py and tools/circuits/build_wide.py from the same two sources and under
+the same terms as above: OpenStreetMap map data (c) OpenStreetMap contributors, ODbL 1.0 (map data of
+2026-12-13 to 2026-12-20, the date is in each file's "wide.source"), and heights produced using
+Copernicus WorldDEM-30 (WorldDEM-90 for Baku) (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space
+GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+
+Landscape files (landscape/*.json)
+
+The regional looks (ground, tree species, building and roof colours, haze, water and sky of each
+circuit's region) were written by hand for DrawIt-RaceIt. They contain no map or image data; they
+describe each region in a few numbers from general knowledge of its vegetation, building styles and
+climate, and are part of the game (same terms as the game itself).

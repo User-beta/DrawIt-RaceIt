@@ -203,6 +203,26 @@ u32 terrain_grass_color(const TrackTerrain& t) {
     return rgb(to_u8(l.r), to_u8(l.g), to_u8(l.b));
 }
 
+bool terrain_verge_look(const TrackTerrain& t, u32* color, u32* blend) {
+    if (t.mode != TerrainMode::Real) return false;
+    TerrainLand c = TerrainLand::Grass;
+    switch (t.verge) {
+        case LandscapeVerge::Sand: c = TerrainLand::Sand; break;
+        case LandscapeVerge::Paved: c = TerrainLand::Paved; break;
+        case LandscapeVerge::Gravel: c = TerrainLand::Gravel; break;
+        case LandscapeVerge::Grass: break;
+        default:
+            // The file's grass colour: as the land beside the track (the plain grass texture cannot reach
+            // dry or tan colours, the terrain's mix of grass, earth and stones can).
+            if (!(t.ground_set & (1u << (int)TerrainLand::Grass))) return false;
+            break;
+    }
+    LandLook l = look_of(t, c);
+    *color = rgb(to_u8(l.r / TERRAIN_GAIN_SRGB), to_u8(l.g / TERRAIN_GAIN_SRGB), to_u8(l.b / TERRAIN_GAIN_SRGB));
+    *blend = (u32)to_u8(l.dirt) | ((u32)to_u8(l.gravel) << 8) | ((u32)to_u8(l.asphalt) << 16);
+    return true;
+}
+
 void terrain_set_ground_colors(TrackTerrain* t, const Landscape& land) {
     // File keys -> land classes (urban: houses and works).
     static const TerrainLand CLASSES[(int)LandscapeGround::Count][2] = {

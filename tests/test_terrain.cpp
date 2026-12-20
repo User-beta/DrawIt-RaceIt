@@ -59,7 +59,7 @@ TEST(detail_parse_encodings) {
     const char* text =
         "{\"format\":\"drawit-circuit-detail\",\"version\":1,\"id\":\"x\",\"name\":\"X\",\"attribution\":\"A\","
         "\"area\":[-10,-20,30,40],\"geometry_encoding\":\"dm-delta\","
-        "\"elevation\":{\"start_line_m\":100.5,\"grid\":{\"x0\":-10,\"y0\":-20,\"step\":30,\"cols\":3,\"rows\":2,"
+        "\"elevation\":{\"start_line_m\":100.5,\"sea_level_m\":-28,\"grid\":{\"x0\":-10,\"y0\":-20,\"step\":30,\"cols\":3,\"rows\":2,"
         "\"encoding\":\"dm-row-delta\",\"h\":[10,5,-20,-30,0,1]},\"track_h\":[0,1.5,-2]},"
         "\"track\":{\"track_bridges\":[{\"s0\":5,\"s1\":20,\"t\":\"bridge\"}],"
         "\"crossings\":[{\"s\":7,\"x\":1,\"y\":2,\"kind\":\"over\",\"what\":\"road\",\"t\":\"primary\"}]},"
@@ -71,6 +71,7 @@ TEST(detail_parse_encodings) {
     StrBuf err;
     CHECK(circuit_detail_parse(Str(text), &d, &err));
     CHECK(d.valid && str_eq(d.attribution.str(), "A"));
+    CHECK(d.start_line_m == 100.5f && d.sea_level_m == -28.0f);
     CHECK(d.has_grid && d.cols == 3 && d.rows == 2);
     // Rows of decimetre deltas: 10, 15, -5 / -30, -30, -29 -> metres.
     CHECK_NEAR(d.grid_h[0], 1.0f, 1e-5f);
@@ -323,15 +324,39 @@ TEST(landscape_file) {
     Vec3 u = terrain_ground_color(t, TerrainLand::Residential);
     CHECK_NEAR(u.x, 150.0f / 255.0f, 0.01f);
 
-    // The shipped landscape files parse.
-    const char* ids[] = {"nordschleife", "nurburg_gp"};
+    // The shipped landscape files parse (every built-in circuit has one).
+    const char* ids[] = {"abudhabi", "austin",     "baku",         "brandshatch", "francorchamps", "hockenheim", "imola",
+                         "istanbul", "jeddah",     "lasvegas",     "lecastellet", "lemans",        "lusail",     "madrid",
+                         "melbourne", "mexicocity", "miami",       "mogyorod",    "montecarlo",    "montmelo",   "montreal",
+                         "monza",    "mugello",    "nordschleife", "nurburg_gp",  "portimao",      "sakhir",     "saopaulo",
+                         "shanghai", "silverstone", "singapore",   "spielberg",   "suzuka",        "zandvoort"};
     for (const char* id : ids) {
         StrBuf path = str_format("%s/data/tracks/world/landscape/%s.json", DRAWIT_SOURCE_DIR, id);
         StrBuf file;
         CHECK(test_read_file(path.c_str(), &file));
         Landscape fl;
-        CHECK(landscape_parse(file.str(), &fl, &err) && fl.ground_set && fl.species.count);
+        bool ok = landscape_parse(file.str(), &fl, &err) && fl.ground_set && fl.species.count;
+        if (!ok) printf("    landscape %s: %s\n", id, err.c_str());
+        CHECK(ok);
     }
+
+    // Verges, office and flat-roof colours.
+    Landscape street;
+    CHECK(landscape_parse("{\"ground\": {\"grass\": [90, 100, 60], \"verge\": \"paved\"},"
+                          " \"buildings\": {\"offices\": [[60, 70, 80], [120, 120, 125]], \"flat_roofs\": [[150, 60, 40]]}}",
+                          &street, &err));
+    CHECK(street.verge == LandscapeVerge::Paved && street.office_count == 2 && street.flat_roof_count == 1);
+    Landscape desert;
+    CHECK(landscape_parse("{\"verge\": \"sand\"}", &desert, &err) && desert.verge == LandscapeVerge::Sand);
+    TrackTerrain vt;
+    vt.mode = TerrainMode::Real;
+    terrain_apply_landscape(&vt, street);
+    u32 vc = 0, vb = 0;
+    CHECK(terrain_verge_look(vt, &vc, &vb));
+    CHECK(((vb >> 16) & 255u) > 200u);  // paved: mostly the asphalt texture
+    TrackTerrain plain;
+    plain.mode = TerrainMode::Real;
+    CHECK(!terrain_verge_look(plain, &vc, &vb));  // no file: the plain lawn
 
     // Light, dry ground beyond the grass texture's own colour: more earth in the mix, a brighter tint.
     Landscape dry;

@@ -347,6 +347,7 @@ void terrain_apply_landscape(TrackTerrain* t, const Landscape& l) {
         }
         if (trees > 0.0f) t->needle_share = needle / trees;
     }
+    t->verge = l.verge;
     terrain_set_ground_colors(t, l);
 }
 
@@ -394,10 +395,12 @@ void terrain_setup_base(TrackTerrain* t, TerrainMode mode, u32 seed, Vec2 bmin, 
         }
         t->edge_h = n ? sum / (f32)n : 0.0f;
         t->relief = d->grid_max - d->grid_min;
-        // Sea: the lowest heights are at sea level (heights are relative to the start line).
-        t->sea_h = -d->start_line_m;
-        t->has_sea = d->grid_min + d->start_line_m < 3.0f;
-        if (t->has_sea) t->sea_h = Max(-d->start_line_m, d->grid_min);
+        // Sea: the lowest heights are at sea level (heights are relative to the start line; an inland
+        // sea such as the Caspian has its own level, sea_level_m).
+        f32 sea_rel = d->sea_level_m - d->start_line_m;
+        t->sea_h = sea_rel;
+        t->has_sea = d->grid_min - sea_rel < 3.0f;
+        if (t->has_sea) t->sea_h = Max(sea_rel, d->grid_min);
         t->hill_amp = Clamp(t->relief * 0.15f, 3.0f, 60.0f);
         t->hill_scale = 900.0f;
         t->far_amp = Clamp(t->relief * 1.2f, 40.0f, 700.0f);
@@ -442,7 +445,7 @@ TerrainLand landuse_class(Str t) {
         {"residential", TerrainLand::Residential}, {"static_caravan", TerrainLand::Residential},
         {"religious", TerrainLand::Residential}, {"school", TerrainLand::Residential}, {"education", TerrainLand::Residential},
         {"university", TerrainLand::Residential}, {"industrial", TerrainLand::Industrial}, {"commercial", TerrainLand::Industrial},
-        {"retail", TerrainLand::Industrial},    {"works", TerrainLand::Industrial},    {"military", TerrainLand::Industrial},
+        {"retail", TerrainLand::Industrial},    {"works", TerrainLand::Industrial},
         {"railway", TerrainLand::Industrial},   {"construction", TerrainLand::Industrial}, {"brownfield", TerrainLand::Industrial},
         {"quarry", TerrainLand::Rock},          {"bare_rock", TerrainLand::Rock},      {"paved", TerrainLand::Paved},
         {"parking", TerrainLand::Paved},        {"square", TerrainLand::Paved},        {"marina", TerrainLand::Paved},
@@ -713,6 +716,7 @@ TerrainLand land_of_detail(DetailLand c, u8* leaf) {
         case DetailLand::ForestNeedle: *leaf = 1; return TerrainLand::Forest;
         case DetailLand::ForestBroad: *leaf = 2; return TerrainLand::Forest;
         case DetailLand::ForestMixed: *leaf = 3; return TerrainLand::Forest;
+        case DetailLand::ForestUnknown: return TerrainLand::Forest;  // leaf 0: the landscape's own mix
         default: return TerrainLand::Count;
     }
 }

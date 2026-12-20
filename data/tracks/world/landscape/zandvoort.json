@@ -1,0 +1,58 @@
+{
+  "region": "Kennemer coastal dunes (late August)",
+  "ground": {
+    "grass": [60, 90, 32],
+    "meadow": [96, 98, 58],
+    "field": [108, 104, 66],
+    "forest_floor": [58, 50, 32],
+    "scrub": [88, 92, 56],
+    "sand": [196, 182, 146],
+    "rock": [146, 132, 100],
+    "urban": [88, 92, 72],
+    "untagged": "scrub"
+  },
+  "trees": {
+    "species": [
+      {"kind": "pine", "share": 0.34},
+      {"kind": "scrub", "share": 0.3},
+      {"kind": "oak", "share": 0.12},
+      {"kind": "birch", "share": 0.12},
+      {"kind": "poplar", "share": 0.08},
+      {"kind": "beech", "share": 0.04}
+    ],
+    "density": 0.85,
+    "height": 0.75,
+    "clumped": true
+  },
+  "canopy": {
+    "near": [50, 64, 36],
+    "far": [42, 54, 34]
+  },
+  "buildings": {
+    "walls": [
+      [150, 82, 62],
+      [124, 68, 54],
+      [196, 172, 128],
+      [232, 230, 222],
+      [204, 202, 194],
+      [224, 218, 204],
+      [170, 104, 76]
+    ],
+    "roofs": [
+      [150, 72, 50],
+      [120, 60, 46],
+      [62, 64, 70],
+      [90, 90, 94],
+      [134, 82, 60]
+    ],
+    "roof_style": "mixed",
+    "pitched_share": 0.6,
+    "height_scale": 1.05
+  },
+  "haze": {
+    "density": 0.00019,
+    "color": [206, 219, 233]
+  },
+  "water": [38, 58, 60],
+  "sky_tint": [246, 249, 253]
+}

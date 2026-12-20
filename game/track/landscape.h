@@ -18,6 +18,11 @@ enum class LandscapeGround : u8 { Grass, Meadow, Field, ForestFloor, Scrub, Sand
 // What untagged land is ("ground.untagged"): Default keeps the circuit's landscape preset.
 enum class LandscapeUntagged : u8 { Default, Grass, Meadow, Forest, Scrub, Sand, Urban };
 
+// What the track's own verges and grass run-off look like ("ground.verge"): Default = the file's grass
+// (ground.grass) where it has one, else the plain lawn. Sand for desert circuits, Paved (concrete and
+// asphalt) for street circuits, Gravel for stony run-off.
+enum class LandscapeVerge : u8 { Default, Grass, Sand, Paved, Gravel };
+
 // Tree species of the file ("trees.species[].kind"). The scenery draws each with the closest of its
 // tree meshes, sized and tinted like the species (scenery.cpp).
 enum class TreeSpecies : u8 {
@@ -39,6 +44,7 @@ struct Landscape {
     u32 ground_set = 0;       // bit per LandscapeGround
     Vec3 ground[(int)LandscapeGround::Count];
     LandscapeUntagged untagged = LandscapeUntagged::Default;
+    LandscapeVerge verge = LandscapeVerge::Default;
 
     // Trees.
     Array<LandscapeSpecies> species;  // empty: the built-in mix
@@ -55,6 +61,10 @@ struct Landscape {
     u32 wall_count = 0;
     Vec3 roofs[LANDSCAPE_MAX_COLORS];
     u32 roof_count = 0;
+    Vec3 offices[LANDSCAPE_MAX_COLORS];     // walls of offices and towers (glass and concrete; 0: built in)
+    u32 office_count = 0;
+    Vec3 flat_roofs[LANDSCAPE_MAX_COLORS];  // flat roofs (0: the built-in greys)
+    u32 flat_roof_count = 0;
     i8 roof_style = -1;       // -1 built in, 0 pitched, 1 flat, 2 mixed
     f32 pitched_share = -1;   // share of pitched roofs (mixed; < 0 = built in)
     f32 height_scale = 1;

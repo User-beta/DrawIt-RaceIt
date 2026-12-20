@@ -262,6 +262,8 @@ struct Builder {
     // 0 pitched, 1 flat, 2 mixed with pitched_share) and the height of buildings without a tagged one.
     u32 walls[LANDSCAPE_MAX_COLORS], roofs[LANDSCAPE_MAX_COLORS];
     u32 wall_count = 0, roof_count = 0;
+    u32 offices[LANDSCAPE_MAX_COLORS], flat_roofs[LANDSCAPE_MAX_COLORS];
+    u32 office_count = 0, flat_roof_count = 0;
     i8 roof_style = -1;
     f32 pitched_share = 1.0f;
     f32 height_scale = 1.0f;
@@ -551,6 +553,19 @@ void build_ways(Builder& b) {
     Array<End> ends;
     Array<f32> add;
     add.resize(lines.count);
+    // Bounding boxes: a bridge only looks at the ways near it (the wide surroundings have thousands).
+    Array<Vec2> box_min, box_max;
+    box_min.resize(lines.count);
+    box_max.resize(lines.count);
+    for (u32 i = 0; i < lines.count; i++) {
+        Vec2 mn(1e30f, 1e30f), mx(-1e30f, -1e30f);
+        for (Vec2 q : lines[i].p) {
+            mn = Vec2(Min(mn.x, q.x), Min(mn.y, q.y));
+            mx = Vec2(Max(mx.x, q.x), Max(mx.y, q.y));
+        }
+        box_min[i] = mn;
+        box_max[i] = mx;
+    }
     for (u32 i = 0; i < lines.count; i++) {
         add[i] = 0;
         RawLine& rl = lines[i];
@@ -571,6 +586,8 @@ void build_ways(Builder& b) {
         }
         for (u32 j = 0; j < lines.count; j++) {
             if (j == i || lines[j].bridge) continue;
+            if (box_min[j].x > box_max[i].x || box_max[j].x < box_min[i].x || box_min[j].y > box_max[i].y || box_max[j].y < box_min[i].y)
+                continue;
             const RawLine& o = lines[j];
             f32 clear = o.kind == SceneryLineKind::Rail ? 6.2f : o.kind == SceneryLineKind::Road ? 5.2f : 3.2f;
             for (u32 k = 0; k + 1 < n; k++)
@@ -787,6 +804,8 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
         if (b.roof_count) return pick(b.roofs, b.roof_count, hh);
         return slate ? pick(ROOFS_SLATE, 4, hh) : pick(ROOFS_TILE, 4, hh);
     };
+    // Flat roofs: the landscape file's, else greys.
+    auto flat_roof = [&](u32 hh) { return b.flat_roof_count ? pick(b.flat_roofs, b.flat_roof_count, hh) : pick(ROOFS_FLAT, 4, hh); };
     switch (style) {
         case BuildingStyle::House:
             bd.wall = pick(walls, nwalls, h1);
@@ -795,21 +814,22 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
             bd.floor_h = 3.0f;
             break;
         case BuildingStyle::Apartment:
-            bd.wall = pick(walls, nwalls, h1);
-            bd.roof = pick(ROOFS_FLAT, 4, h2);
+            // Towers (40 m and more): glass and concrete like offices when the file gives their colours.
+            bd.wall = b.office_count && h >= 40.0f ? pick(b.offices, b.office_count, h1) : pick(walls, nwalls, h1);
+            bd.roof = flat_roof(h2);
             bd.bay = 3.0f + 0.8f * unit(h2);
             bd.floor_h = 3.1f;
             break;
         case BuildingStyle::Office:
-            bd.wall = scale_rgb(pick(WALLS_OTHER, 6, h1), 0.95f);
-            bd.roof = pick(ROOFS_FLAT, 4, h2);
+            bd.wall = b.office_count ? pick(b.offices, b.office_count, h1) : scale_rgb(pick(WALLS_OTHER, 6, h1), 0.95f);
+            bd.roof = flat_roof(h2);
             bd.bay = 1.8f + 0.5f * unit(h2);
             bd.floor_h = 3.6f;
             break;
         case BuildingStyle::Industrial:
         case BuildingStyle::Garage:
             bd.wall = style == BuildingStyle::Garage ? rgba(236, 238, 240) : pick(CLAD, 5, h1);
-            bd.roof = pick(ROOFS_FLAT, 4, h2);
+            bd.roof = flat_roof(h2);
             break;
         case BuildingStyle::Shed:
         case BuildingStyle::Canopy:
@@ -852,7 +872,7 @@ bool add_building(Builder& b, const Vec2* fp, u32 n, f32 h, BuildingStyle style,
             want_pitch = true;
             if (style != BuildingStyle::House && style != BuildingStyle::Shed) bd.roof = roof_color(h2, true);
         } else if (style == BuildingStyle::House || style == BuildingStyle::Shed) {
-            bd.roof = pick(ROOFS_FLAT, 4, h2);
+            bd.roof = flat_roof(h2);
         }
     }
     if (upland_pitch) {
@@ -1045,7 +1065,7 @@ struct SpeciesLook {
 const SpeciesLook SPECIES_LOOK[(int)TreeSpecies::Count] = {
     {TreeKind::Conifer, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},    // spruce
     {TreeKind::Conifer, 1.00f, 1.08f, 0.92f, 0.96f, 1.00f},    // fir: a little wider and darker
-    {TreeKind::Conifer, 0.95f, 1.30f, 1.06f, 1.02f, 0.88f},    // pine: wider crown, yellower
+    {TreeKind::Pine, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},       // pine: bare trunk, crown on top
     {TreeKind::Broadleaf, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},  // beech
     {TreeKind::Broadleaf, 0.92f, 1.12f, 0.95f, 0.95f, 0.90f},  // oak: broad, darker
     {TreeKind::Broadleaf, 0.95f, 0.72f, 1.15f, 1.12f, 0.95f},  // birch: slim, light
@@ -1054,7 +1074,7 @@ const SpeciesLook SPECIES_LOOK[(int)TreeSpecies::Count] = {
     {TreeKind::Palm, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},       // palm
     {TreeKind::Conifer, 0.85f, 0.48f, 0.85f, 0.92f, 0.85f},    // cypress: a dark column
     {TreeKind::Broadleaf, 0.50f, 0.85f, 1.12f, 1.00f, 1.18f},  // olive: small, grey-green
-    {TreeKind::Broadleaf, 1.20f, 0.80f, 1.05f, 1.00f, 1.12f},  // eucalyptus: tall, blue-grey
+    {TreeKind::Broadleaf, 1.20f, 0.78f, 1.20f, 0.96f, 1.40f},  // eucalyptus: tall, open, blue-grey
     {TreeKind::Broadleaf, 0.90f, 1.05f, 1.00f, 1.00f, 0.95f},  // maple
     {TreeKind::Bush, 1.00f, 1.00f, 1.00f, 1.00f, 1.00f},       // scrub
     {TreeKind::Bush, 0.80f, 0.55f, 0.90f, 1.00f, 0.90f},       // cactus
@@ -1063,7 +1083,10 @@ const SpeciesLook SPECIES_LOOK[(int)TreeSpecies::Count] = {
 enum SpeciesGroup { GROUP_NEEDLE, GROUP_BROAD, GROUP_PALM, GROUP_LOW };
 SpeciesGroup group_of(TreeSpecies k) {
     TreeKind kind = SPECIES_LOOK[(int)k].kind;
-    return kind == TreeKind::Conifer ? GROUP_NEEDLE : kind == TreeKind::Broadleaf ? GROUP_BROAD : kind == TreeKind::Palm ? GROUP_PALM : GROUP_LOW;
+    return kind == TreeKind::Conifer || kind == TreeKind::Pine ? GROUP_NEEDLE
+           : kind == TreeKind::Broadleaf                       ? GROUP_BROAD
+           : kind == TreeKind::Palm                            ? GROUP_PALM
+                                                               : GROUP_LOW;
 }
 f32 group_share(const Scenery& s, SpeciesGroup g) {
     f32 sum = 0;
@@ -1127,6 +1150,7 @@ TreeSpecies pick_tree_species(const Scenery& s, u32 h, bool wood, u8 leaf, bool 
     *kind = pick_kind(s, hash3(h, 15u, 0xbu), wood, leaf);
     SpeciesGroup g = *kind == TreeKind::Conifer ? GROUP_NEEDLE : *kind == TreeKind::Palm ? GROUP_PALM : GROUP_BROAD;
     TreeSpecies k = pick_species(s, g, hash3(h, 18u, 0x11u));
+    if (k != TreeSpecies::Count) *kind = SPECIES_LOOK[(int)k].kind;  // pines: their own mesh
     if (k == TreeSpecies::Count && wood) {
         // Woods of a kind the file does not list (a map's leaf tag): its other trees.
         k = pick_species(s, g == GROUP_NEEDLE ? GROUP_BROAD : GROUP_NEEDLE, hash3(h, 18u, 0x11u));
@@ -1162,6 +1186,10 @@ SceneryTree make_tree(TreeKind kind, Vec3 pos, u32 h, bool wood) {
             t.height = 7.0f + 7.0f * bb;
             t.width = 6.0f + 2.5f * c;
             break;
+        case TreeKind::Pine:
+            t.height = wood ? 14.0f + 8.0f * bb : 8.0f + 8.0f * bb;
+            t.width = t.height * (0.42f + 0.22f * c);
+            break;
         case TreeKind::Bush:
             t.height = 1.3f + 1.8f * bb;
             t.width = t.height * (1.1f + 0.6f * c);
@@ -1195,6 +1223,7 @@ void add_fixed_tree(Builder& b, Vec2 q, u32 h, bool row) {
         // Rows and single trees: the file's trees (no scrub).
         SpeciesGroup g = kind == TreeKind::Conifer ? GROUP_NEEDLE : kind == TreeKind::Palm ? GROUP_PALM : GROUP_BROAD;
         sp = pick_species(s, g, hash3(h, 18u, 0x11u));
+        if (sp != TreeSpecies::Count) kind = SPECIES_LOOK[(int)sp].kind;
     }
     SceneryTree t = make_tree(kind, Vec3(0, 0, 0), h, false);
     apply_species(&t, sp);
@@ -1581,8 +1610,12 @@ void scenery_build(const TrackWorld& w, const CircuitDetail* detail, Scenery* ou
         auto to_rgba = [](Vec3 c) { return rgba((u32)(c.x * 255.0f + 0.5f), (u32)(c.y * 255.0f + 0.5f), (u32)(c.z * 255.0f + 0.5f)); };
         for (u32 i = 0; i < l.wall_count; i++) b.walls[i] = to_rgba(l.walls[i]);
         for (u32 i = 0; i < l.roof_count; i++) b.roofs[i] = to_rgba(l.roofs[i]);
+        for (u32 i = 0; i < l.office_count; i++) b.offices[i] = to_rgba(l.offices[i]);
+        for (u32 i = 0; i < l.flat_roof_count; i++) b.flat_roofs[i] = to_rgba(l.flat_roofs[i]);
         b.wall_count = l.wall_count;
         b.roof_count = l.roof_count;
+        b.office_count = l.office_count;
+        b.flat_roof_count = l.flat_roof_count;
         b.roof_style = l.roof_style;
         if (l.pitched_share >= 0.0f) {
             b.pitched_share = l.pitched_share;

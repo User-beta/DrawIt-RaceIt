@@ -11,6 +11,7 @@ constexpr f64 BUILD_BUDGET_S = 0.003;  // chunk building per frame (at least one
 constexpr u32 DROP_FRAMES = 300;       // out of range this long: meshes are dropped
 constexpr f32 TREE_CELL = 128.0f;      // tree groups (level of detail and culling)
 constexpr f32 DRAPE_PULL = 0.0009f;    // metres towards the camera per metre of distance
+constexpr f32 SKYLINE_M = 7000.0f;     // tall buildings (scenery_chunk_skyline) are drawn this far
 
 struct Ranges {
     f32 major, minor, draped, trees, trees_near;
@@ -34,6 +35,9 @@ struct Group {
 struct Chunk {
     bool built_static = false, built_trees = false;
     render3d::Mesh major, minor, draped;
+    render3d::Mesh skyline;  // tall buildings only, drawn beyond the major range
+    bool built_skyline = false;
+    u32 skyline_used = 0;
     render3d::Instances inst;
     Array<Group> groups[(int)TreeKind::Count];  // per kind: one per 128 m cell
     Group whole[(int)TreeKind::Count];          // per kind: all of the chunk
@@ -48,6 +52,7 @@ struct View {
     render3d::Mesh tree[(int)TreeKind::Count][2];
     bool tree_meshes = false;
     u32 frame = 0;
+    Array<u8> tall;       // per chunk: 1 = has buildings for the skyline
     Array<u32> want;      // chunk index * 2 + (0 static, 1 trees)
     Array<f32> want_dist;
     SceneryViewStats stats;
@@ -85,6 +90,12 @@ void free_static(Chunk& c) {
     render3d::mesh_destroy(c.draped);
     c.major = c.minor = c.draped = render3d::Mesh();
     c.built_static = false;
+}
+
+void free_skyline(Chunk& c) {
+    render3d::mesh_destroy(c.skyline);
+    c.skyline = render3d::Mesh();
+    c.built_skyline = false;
 }
 
 void free_trees(Chunk& c) {
@@ -232,7 +243,7 @@ void traverse(Vec3 cam, bool dry) {
     Ranges r = ranges_for(g.density);
     r.trees_near *= g.near_scale;
     Vec2 c = world_to_track(cam);
-    f32 reach = Max(r.major, r.trees);
+    f32 reach = Max(Max(r.major, r.trees), SKYLINE_M);
     g.want.clear();
     g.want_dist.clear();
     i32 x0, y0, x1, y1;
@@ -244,6 +255,22 @@ void traverse(Vec3 cam, bool dry) {
             if (d > reach) continue;
             u32 idx = (u32)(cy * s.cw + cx);
             Chunk& ch = g.chunks[idx];
+            if (d >= r.major) {
+                // Beyond the detailed buildings: only the city's towers, on the horizon.
+                if (!g.tall[idx] || d >= SKYLINE_M) continue;
+                ch.skyline_used = g.frame;
+                if (!ch.built_skyline) {
+                    MeshData md;
+                    scenery_chunk_skyline(s, cx, cy, &md);
+                    ch.skyline = render3d::mesh_create(md);
+                    ch.built_skyline = true;
+                }
+                if (!dry && render3d::valid(ch.skyline) && !perf::skip('s')) {
+                    render3d::draw_mesh(ch.skyline, Mat4::identity());
+                    g.stats.draws++;
+                }
+                continue;
+            }
             bool want_static = d < r.major, want_trees = d < r.trees;
             if (want_static || want_trees) ch.last_used = g.frame;
             if (want_static && !ch.built_static) request(idx * 2, d);
@@ -294,6 +321,7 @@ void traverse(Vec3 cam, bool dry) {
 
 void evict() {
     for (Chunk& c : g.chunks) {
+        if (c.built_skyline && c.skyline_used + DROP_FRAMES < g.frame) free_skyline(c);
         if (c.last_used + DROP_FRAMES >= g.frame) continue;
         if (c.built_static) free_static(c);
         if (c.built_trees) free_trees(c);
@@ -312,8 +340,10 @@ void scenery_view_clear() {
     for (Chunk& c : g.chunks) {
         if (c.built_static) free_static(c);
         if (c.built_trees) free_trees(c);
+        if (c.built_skyline) free_skyline(c);
     }
     g.chunks.clear();
+    g.tall.clear();
     g.s = nullptr;
     g.want.clear();
     g.want_dist.clear();
@@ -329,6 +359,9 @@ void scenery_view_set(const Scenery* s, Vec3 camera, SceneryDensity d) {
     g.frame = 1;
     g.stats = SceneryViewStats();
     g.chunks.resize((u32)(s->cw * s->ch));
+    g.tall.resize(g.chunks.count);
+    for (i32 cy = 0; cy < s->ch; cy++)
+        for (i32 cx = 0; cx < s->cw; cx++) g.tall[(u32)(cy * s->cw + cx)] = scenery_chunk_has_skyline(*s, cx, cy) ? 1 : 0;
     traverse(camera, true);
     build_all_wanted();
     count_kept();

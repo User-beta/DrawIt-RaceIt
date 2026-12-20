@@ -36,5 +36,8 @@ void terrain_patch_build(const TrackWorld& w, const TerrainLayout& L, i32 level,
 void terrain_vertex_look(const TrackTerrain& t, Vec2 q, f32 ny, u32* color, u32* blend);
 // Tint of plain grass under the circuit's landscape (the track's verges use it to match the land).
 u32 terrain_grass_color(const TrackTerrain& t);
+// The track's verges as terrain (MeshMaterial::Terrain colour and texture weights): the landscape file's
+// grass, or the sand, paved or gravel verge it asks for. False: plain grass (terrain_grass_color).
+bool terrain_verge_look(const TrackTerrain& t, u32* color, u32* blend);
 // The ring from the root square to far_radius (coarse, growing cells), one Terrain part.
 void terrain_far_build(const TrackWorld& w, const TerrainLayout& L, MeshData* out);

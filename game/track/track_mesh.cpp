@@ -34,6 +34,7 @@ struct EdgeVert {
     Vec3 normal = Vec3(0, 1, 0);
     f32 u = 0, v = 0;
     u32 color = 0xFFFFFFFFu;
+    u32 blend = 0;  // Terrain material only (texture weights)
 };
 
 u32 add_vert(MeshPart* p, const EdgeVert& e) {
@@ -43,6 +44,7 @@ u32 add_vert(MeshPart* p, const EdgeVert& e) {
     v.u = e.u;
     v.v = e.v;
     v.color = e.color;
+    v.blend = e.blend;
     return p->verts.count - 1;
 }
 
@@ -293,10 +295,20 @@ void planar_uv(EdgeVert* e) {
     e->v = e->pos.z / GROUND_TEX_M;
 }
 
+// The verges (part: Grass, or Terrain when terrain_verge_look gives the landscape's own look).
 void build_grass(const TrackWorld& w, MeshPart* part) {
     f32 hw = w.half_width;
     f32 ka = hw + TRACK_KERB_W;
     u32 tint = terrain_grass_color(w.terrain);  // as the land beside it
+    u32 blend = 0;
+    bool terrain = part->material == MeshMaterial::Terrain;
+    if (terrain) terrain_verge_look(w.terrain, &tint, &blend);
+    // Terrain: world-planar texture coordinates come from the shader; u = v = 0 (no woods' canopy).
+    auto uv = [&](EdgeVert* e) {
+        e->blend = blend;
+        if (terrain) e->u = e->v = 0.0f;
+        else planar_uv(e);
+    };
     for (int sd = 0; sd < 2; sd++) {
         // Flat under the kerb (from under the road edge), then sloping to the outer edge height.
         strip(part, w, [&](u32 i, f32, EdgeVert* a, EdgeVert* b) {
@@ -308,8 +320,8 @@ void build_grass(const TrackWorld& w, MeshPart* part) {
             b->pos = side_pos(w, i, sd, e1, h1 + GRASS_Y);
             a->normal = b->normal = road_normal(w, i);
             a->color = b->color = shade(w, i, tint);
-            planar_uv(a);
-            planar_uv(b);
+            uv(a);
+            uv(b);
             return true;
         });
         strip(part, w, [&](u32 i, f32, EdgeVert* a, EdgeVert* b) {
@@ -320,8 +332,8 @@ void build_grass(const TrackWorld& w, MeshPart* part) {
             b->pos = side_pos(w, i, sd, t.outer, t.edge_h + GRASS_Y);
             a->normal = b->normal = strip_normal(w, i, sd, ka, h0, t.outer, t.edge_h);
             a->color = b->color = shade(w, i, tint);
-            planar_uv(a);
-            planar_uv(b);
+            uv(a);
+            uv(b);
             return true;
         });
     }
@@ -406,7 +418,9 @@ void track_mesh_build(const TrackWorld& w, MeshData* out) {
     out->part(road);
     out->part(MeshMaterial::Line);
     if (any_kerb) out->part(MeshMaterial::Kerb);
-    out->part(MeshMaterial::Grass);
+    u32 vc, vb;
+    MeshMaterial verge = terrain_verge_look(w.terrain, &vc, &vb) ? MeshMaterial::Terrain : MeshMaterial::Grass;
+    out->part(verge);
     if (any_gravel) out->part(MeshMaterial::Gravel);
     out->part(MeshMaterial::Barrier);
 
@@ -416,7 +430,7 @@ void track_mesh_build(const TrackWorld& w, MeshData* out) {
     build_band(w, lines, 0.0f);
     if (!w.closed) build_band(w, lines, w.length);
     if (any_kerb) build_kerbs(w, out->part(MeshMaterial::Kerb));
-    build_grass(w, out->part(MeshMaterial::Grass));
+    build_grass(w, out->part(verge));
     if (any_gravel) build_gravel(w, out->part(MeshMaterial::Gravel));
     build_barriers(w, out->part(MeshMaterial::Barrier));
     track_structures_mesh(w, out);

@@ -50,7 +50,9 @@ enum : u8 {
     SCENERY_TV_VIEW = 64,   // a trackside TV camera's view of the road: no trees
 };
 
-enum class TreeKind : u8 { Broadleaf, Conifer, Palm, Bush, Count };
+// Pine: a tall bare trunk under a broad, flattish crown (Scots, maritime, Aleppo and stone pines);
+// Conifer: the spruce and fir cone.
+enum class TreeKind : u8 { Broadleaf, Conifer, Palm, Bush, Pine, Count };
 
 struct SceneryTree {
     Vec3 pos;               // world, foot of the trunk
@@ -199,6 +201,12 @@ void scenery_chunk_trees(const Scenery& s, i32 cx, i32 cy, SceneryDensity d, Arr
 // Meshes of a chunk: major (buildings, stands, bridges, gantry: drawn far), minor (barriers, fences,
 // rails, posts: drawn near), draped (surfaces on the terrain: drawn with a depth pull).
 void scenery_chunk_mesh(const Scenery& s, i32 cx, i32 cy, MeshData* major, MeshData* minor, MeshData* draped);
+
+// Skyline of a chunk: its tall buildings (SCENERY_SKYLINE_H and up) alone, drawn beyond the major meshes'
+// range (city towers on the horizon). False when the chunk has none.
+constexpr f32 SCENERY_SKYLINE_H = 40.0f;
+bool scenery_chunk_has_skyline(const Scenery& s, i32 cx, i32 cy);
+void scenery_chunk_skyline(const Scenery& s, i32 cx, i32 cy, MeshData* out);
 
 // Tree meshes of unit size (height 1, crown width 1), foot at the origin: lod 0 near, 1 far.
 void scenery_tree_mesh(TreeKind kind, int lod, MeshData* out);

@@ -293,7 +293,10 @@ float4 ps_main(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
     }
     col += base * surface.z;
 
-    if (terrain && i.blend.a > 0.0) {
+    // Water lies flat: on sloping ground (a stream's weight spread up the banks of a valley by the
+    // vertex interpolation) it fades out instead of mirroring the sky as a pale smear.
+    float water_w = terrain ? i.blend.a * smoothstep(0.90, 0.975, n.y) : 0.0;
+    if (water_w > 0.0) {
         // Water: dark, a sky reflection that grows towards grazing angles, a sun glint.
         // Gentle waves: two layers of noise drifting in different directions.
         float t = cascade_texel.w;
@@ -310,10 +313,13 @@ float4 ps_main(PSIn i, bool front : SV_IsFrontFace) : SV_Target {
         float3 wr = reflect(-v, wn);
         float3 env = sky_color(normalize(float3(wr.x, max(wr.y, 0.02), wr.z)), false);
         float3 deep = (water_color.w > 0.0 ? water_color.rgb : float3(0.010, 0.030, 0.040)) * (ambient_sky.rgb * 1.6 + sun_color.rgb * 0.12 * sh);
-        float3 wcol = lerp(deep, env, saturate(fres * 0.9 + 0.08));
+        // The reflection is capped (a hazy sky near the horizon is nearly white: grazing views of rivers
+        // and harbours looked icy), and weaker where the water is only a part of the ground (thin streams
+        // between vertices read as wet, dark ground rather than as bright ribbons).
+        float3 wcol = lerp(deep, env, saturate(fres * 0.9 + 0.08) * 0.78 * lerp(0.45, 1.0, saturate(water_w * 1.6)));
         float glint = pow(saturate(dot(normalize(l + v), wn)), 300.0) * 4.0 * sh * near_w;
         wcol += sun_color.rgb * glint;
-        col = lerp(col, wcol, i.blend.a);
+        col = lerp(col, wcol, water_w);
     }
 
     float alpha = tint.a;

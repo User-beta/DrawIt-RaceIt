@@ -1,0 +1,39 @@
+{
+  "region": "Madrid meseta (IFEMA / Valdebebas)",
+  "ground": {
+    "grass": [96, 94, 50],
+    "meadow": [104, 90, 56],
+    "field": [118, 100, 66],
+    "forest_floor": [82, 70, 46],
+    "scrub": [90, 82, 52],
+    "sand": [142, 124, 92],
+    "rock": [118, 110, 98],
+    "urban": [110, 106, 96],
+    "untagged": "scrub"
+  },
+  "trees": {
+    "species": [
+      {"kind": "pine", "share": 0.38},
+      {"kind": "oak", "share": 0.20},
+      {"kind": "olive", "share": 0.10},
+      {"kind": "cypress", "share": 0.08},
+      {"kind": "plane", "share": 0.10},
+      {"kind": "poplar", "share": 0.04},
+      {"kind": "scrub", "share": 0.10}
+    ],
+    "density": 0.9,
+    "height": 0.85,
+    "clumped": true
+  },
+  "canopy": { "near": [56, 72, 42], "far": [104, 112, 88] },
+  "buildings": {
+    "walls": [[236, 232, 222], [222, 212, 192], [204, 196, 184], [176, 98, 68], [190, 120, 86], [214, 196, 160], [168, 170, 172], [228, 222, 206]],
+    "roofs": [[176, 172, 164], [150, 148, 144], [196, 192, 184], [164, 84, 58], [182, 104, 72], [120, 120, 122]],
+    "roof_style": "mixed",
+    "pitched_share": 0.3,
+    "height_scale": 1.1
+  },
+  "haze": { "density": 0.00015, "color": [212, 216, 216] },
+  "water": [52, 76, 74],
+  "sky_tint": [250, 250, 255]
+}

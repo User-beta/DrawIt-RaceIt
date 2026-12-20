@@ -37,6 +37,14 @@ u32 read_colors(const json::Value* arr, Vec3* out) {
     return n;
 }
 
+LandscapeVerge read_verge(Str v) {
+    if (str_eq_nocase(v, "grass")) return LandscapeVerge::Grass;
+    if (str_eq_nocase(v, "sand")) return LandscapeVerge::Sand;
+    if (str_eq_nocase(v, "paved") || str_eq_nocase(v, "concrete") || str_eq_nocase(v, "asphalt")) return LandscapeVerge::Paved;
+    if (str_eq_nocase(v, "gravel")) return LandscapeVerge::Gravel;
+    return LandscapeVerge::Default;
+}
+
 }  // namespace
 
 TreeSpecies landscape_species_from_name(Str name) {
@@ -85,6 +93,9 @@ bool landscape_parse(Str text, Landscape* out, StrBuf* error) {
         else if (str_eq_nocase(u, "sand")) l.untagged = LandscapeUntagged::Sand;
         else if (str_eq_nocase(u, "urban")) l.untagged = LandscapeUntagged::Urban;
     }
+    // The verges: "ground.verge" (or a top-level "verge").
+    const json::Value* gv = json::get_object(r, "ground");
+    l.verge = read_verge(json::get_str(gv, "verge", json::get_str(r, "verge", "")));
 
     if (const json::Value* t = json::get_object(r, "trees")) {
         const json::Value* sp = json::get_array(t, "species");
@@ -119,6 +130,8 @@ bool landscape_parse(Str text, Landscape* out, StrBuf* error) {
     if (const json::Value* b = json::get_object(r, "buildings")) {
         l.wall_count = read_colors(json::get_array(b, "walls"), l.walls);
         l.roof_count = read_colors(json::get_array(b, "roofs"), l.roofs);
+        l.office_count = read_colors(json::get_array(b, "offices"), l.offices);
+        l.flat_roof_count = read_colors(json::get_array(b, "flat_roofs"), l.flat_roofs);
         Str rs = json::get_str(b, "roof_style", "");
         if (str_eq_nocase(rs, "pitched")) l.roof_style = 0;
         else if (str_eq_nocase(rs, "flat")) l.roof_style = 1;

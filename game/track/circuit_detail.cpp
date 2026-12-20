@@ -141,6 +141,7 @@ DetailLand land_of_char(char c) {
         case 'N': return DetailLand::ForestNeedle;
         case 'B': return DetailLand::ForestBroad;
         case 'M': return DetailLand::ForestMixed;
+        case 'F': return DetailLand::ForestUnknown;
         default: return DetailLand::Unknown;
     }
 }
@@ -277,6 +278,7 @@ bool circuit_detail_parse(Str text, CircuitDetail* out, StrBuf* error) {
     const json::Value* el = json::get_object(r, "elevation");
     if (el) {
         out->start_line_m = json::get_f32(el, "start_line_m", 0);
+        out->sea_level_m = json::get_f32(el, "sea_level_m", 0);
         read_grid(out, json::get_object(el, "grid"));
         read_numbers(json::get_array(el, "track_h"), &out->track_h);
         read_numbers(json::get_array(el, "pit_h"), &out->pit_h);

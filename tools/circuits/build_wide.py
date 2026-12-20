@@ -28,17 +28,18 @@ EPS_WIDE_RING = 4.0
 LAND_CHARS = {
     ".": "unknown", "g": "grass", "m": "meadow", "f": "farmland", "r": "residential", "i": "industrial",
     "p": "paved", "s": "scrub", "w": "water", "k": "rock", "N": "forest (needle leaves)",
-    "B": "forest (broad leaves)", "M": "forest (mixed or unknown leaves)", "d": "sand",
+    "B": "forest (broad leaves)", "M": "forest (mixed leaves)", "F": "forest (leaves not tagged)", "d": "sand",
 }
 LANDUSE_CHAR = {
     "grass": "g", "greenery": "g", "village_green": "g", "grassland": "m", "meadow": "m", "park": "m",
     "garden": "m", "recreation_ground": "m", "golf_course": "m", "cemetery": "m", "pitch": "m", "orchard": "m",
     "greenfield": "m", "farmland": "f", "allotments": "f", "vineyard": "f", "plant_nursery": "f",
     "farmyard": "r", "residential": "r", "religious": "r", "education": "r", "school": "r",
-    "industrial": "i", "commercial": "i", "retail": "i", "military": "i", "railway": "i", "construction": "i",
+    "industrial": "i", "commercial": "i", "retail": "i", "railway": "i", "construction": "i",
     "brownfield": "i", "quarry": "k", "bare_rock": "k", "scree": "k", "scrub": "s", "heath": "s",
     "wetland": "s", "sand": "d", "beach": "d", "parking": "p", "landfill": "i",
 }
+GREEN_SURFACES = ("grass", "dirt", "ground", "earth", "mud", "unpaved", "grass_paver")
 BUILDING_KIND = {  # letter: what the game draws (house, apartments, industrial, farm, church, shed, castle)
     "house": "h", "detached": "h", "semidetached_house": "h", "terrace": "h", "bungalow": "h", "residential": "h",
     "apartments": "a", "hotel": "a", "dormitory": "a", "commercial": "a", "office": "a", "retail": "a",
@@ -251,12 +252,19 @@ def build_wide(c, track, inner, osm, rel, dem, ref_h, helpers):
 
     def area_char(tags):
         if tags.get("natural") in ("wood",) or tags.get("landuse") == "forest" or tags.get("landcover") == "trees":
+            # Untagged woods ("F") take the landscape file's mix in the game; "M" only for leaf_type=mixed.
             leaf = tags.get("leaf_type")
-            return "N" if leaf == "needleleaved" else "B" if leaf == "broadleaved" else "M"
+            return {"needleleaved": "N", "broadleaved": "B", "mixed": "M"}.get(leaf, "F")
         if tags.get("natural") == "water" or tags.get("landuse") in ("reservoir", "basin") or tags.get("water") or \
                 tags.get("waterway") == "riverbank":
             return "w"
         lt = H.landuse_type(tags)
+        # Oil and gas well pads (the Awali field round Sakhir) are bare ground, not works: left untagged.
+        if lt == "industrial" and tags.get("industrial") in ("oil", "well", "wellsite", "gas"):
+            return None
+        # Grass and earth car parks (event parking round the circuits) are fields, not asphalt.
+        if lt == "parking" and tags.get("surface") in GREEN_SURFACES:
+            return "g"
         return LANDUSE_CHAR.get(lt) if lt else None
 
     # ---- Land raster ---------------------------------------------------------------------------
@@ -277,14 +285,16 @@ def build_wide(c, track, inner, osm, rel, dem, ref_h, helpers):
         if ch:
             order.append((H.area_abs(rings[0]), ch, rings))
     # Land use largest first (smaller polygons on top), then woods, then water.
-    rank = lambda ch: 2 if ch == "w" else 1 if ch in "NBM" else 0
+    rank = lambda ch: 2 if ch == "w" else 1 if ch in "NBMF" else 0
     order.sort(key=lambda t: (rank(t[1]), -t[0]))
     for _, ch, rings in order:
         land.fill_rings(rings, ch)
     for tags, pts in lines:
         if tags.get("waterway") in ("river", "canal"):
+            # Only waterways at least 15 m wide (by their width tag) go into the 25 m raster: narrower ones
+            # became 25-50 m pale bands down the valleys (wide rivers also have water areas of their own).
             w = H.num(tags.get("width")) or (12.0 if tags["waterway"] == "river" else 8.0)
-            if w >= 6.0 and tags.get("tunnel") in (None, "no"):
+            if w >= 15.0 and tags.get("tunnel") in (None, "no"):
                 land.fill_line(pts, w * 0.5, "w")
 
     # ---- Heights: the DEM at grid points, canopy taken out -----------------------------------
@@ -298,7 +308,7 @@ def build_wide(c, track, inner, osm, rel, dem, ref_h, helpers):
             x = rect[0] + cc * WIDE_GRID_STEP
             lat, lon = H.unproject(x, y, lat0, lon0)
             hv.append(dem.sample(lat, lon) - ref_h)
-            forest.append(1 if land.at(x, y) in "NBM" else 0)
+            forest.append(1 if land.at(x, y) in "NBMF" else 0)
     step = canopy_step(hv, forest, cols, rows)
     if step > 0.5:
         dist = chamfer(forest, cols, rows)

@@ -10,7 +10,7 @@
     "sand": [178, 162, 126],
     "rock": [162, 148, 122],
     "urban": [150, 142, 126],
-    "untagged": "scrub"
+    "untagged": "scrub", "verge": "paved"
   },
   "trees": {
     "species": [

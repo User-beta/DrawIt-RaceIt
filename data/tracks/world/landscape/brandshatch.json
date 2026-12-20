@@ -19,7 +19,8 @@
       {"kind": "birch", "share": 0.12},
       {"kind": "ash", "share": 0.10},
       {"kind": "maple", "share": 0.05},
-      {"kind": "poplar", "share": 0.03}
+      {"kind": "poplar", "share": 0.03},
+      {"kind": "pine", "share": 0.07}
     ],
     "density": 1.0,
     "height": 1.0,

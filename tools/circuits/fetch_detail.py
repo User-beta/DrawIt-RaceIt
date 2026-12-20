@@ -13,10 +13,10 @@ Two open-data sources, read with the Python standard library only:
     (Azerbaijan), GLO-90 (90 m) is used. Copernicus DEM (c) DLR e.V. 2010-2014 and (c) Airbus
     Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA.
 
-    py -3 -I tools/circuits/fetch_detail.py              fetch what is not cached yet
+    py -3 -I tools/circuits/fetch_detail.py --all        fetch what is not cached yet (every circuit)
     py -3 -I tools/circuits/fetch_detail.py monza spa    fetch (again) only the given ids
     options: --osm-only, --dem-only, --wide-only, --endpoint <url>, --no-retry (no second pass for the
-             circuits that failed)
+             circuits that failed), --help
 
 Wide surroundings: a circuit with "wide_m" in circuits.json (the Nordschleife: 7000) also gets the
 landscape out to that distance from the track (bounding box plus wide_m): heights, land use, woods,
@@ -462,11 +462,22 @@ def main():
                 with open(_o, encoding="utf-8") as _f:
                     _c.update(json.load(_f))
     args = sys.argv[1:]
+    if any(a in ("-h", "--help", "/?") for a in args):
+        # (Without this, an unknown option such as --help left no circuit id and fetched every circuit.)
+        print(__doc__)
+        return
+    unknown = [a for a in args if a.startswith("-") and a not in ("--osm-only", "--dem-only", "--wide-only", "--endpoint", "--no-retry", "--all")]
+    if unknown:
+        print("unknown option(s): %s (see --help)" % " ".join(unknown))
+        sys.exit(2)
     endpoints = ENDPOINTS
     if "--endpoint" in args:
         i = args.index("--endpoint")
         endpoints = [args[i + 1]]
         del args[i:i + 2]
+    if not [a for a in args if not a.startswith("-")] and "--all" not in args:
+        print("give circuit ids (or --all to fetch every circuit); see --help")
+        sys.exit(2)
     wide_only = "--wide-only" in args
     do_osm = "--dem-only" not in args and not wide_only
     do_dem = "--osm-only" not in args and not wide_only
@@ -506,7 +517,7 @@ def main():
         retry = [f for f in failed if "(" not in f]  # not the ones without a track file
         if retry:
             import subprocess
-            opts = [a for a in sys.argv[1:] if a.startswith("--")]
+            opts = [a for a in sys.argv[1:] if a.startswith("--") and a not in ("--endpoint", "--all")]
             sys.exit(subprocess.call([sys.executable, "-I", os.path.abspath(__file__), "--no-retry"] + opts + retry))
     if failed:
         print("Not fetched: " + ", ".join(failed), flush=True)

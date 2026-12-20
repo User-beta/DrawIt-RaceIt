@@ -21,7 +21,7 @@ enum class DetailLayer : u8 {
 // Land classes of the wide surroundings' raster ("wide.land" in the file).
 enum class DetailLand : u8 {
     Unknown, Grass, Meadow, Farmland, Residential, Industrial, Paved, Scrub, Water, Rock, Sand,
-    ForestNeedle, ForestBroad, ForestMixed, Count
+    ForestNeedle, ForestBroad, ForestMixed, ForestUnknown, Count
 };
 
 struct DetailRing {
@@ -65,7 +65,8 @@ struct CircuitDetail {
     f64 lat = 0, lon = 0;     // the frame's origin (degrees): climate and building style of the scenery
 
     // Elevation (metres relative to the start line).
-    f32 start_line_m = 0;     // height of the start line above sea level
+    f32 start_line_m = 0;     // height of the start line above sea level (the EGM2008 geoid)
+    f32 sea_level_m = 0;      // the sea's own level on that datum ("sea_level_m": the Caspian is at -28 m)
     bool has_grid = false;
     Vec2 grid_origin;         // south-west sample
     f32 grid_step = 30;

@@ -104,6 +104,7 @@ struct TrackTerrain {
     f32 ground_dirt[(int)TerrainLand::Count] = {};    // dirt and gravel texture weights that reach the colour
     f32 ground_gravel[(int)TerrainLand::Count] = {};  // (with ground_set)
     f32 needle_share = -1;
+    LandscapeVerge verge = LandscapeVerge::Default;  // the track's verges (landscape file)
     Vec2 coarse_origin;
     f32 coarse_cell = 25;
     i32 coarse_w = 0, coarse_h = 0;

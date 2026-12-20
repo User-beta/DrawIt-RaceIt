@@ -699,6 +699,9 @@ WATER_LINES = ("river", "stream", "canal", "ditch", "drain", "tidal_channel", "b
 WATER_LINE_W = {"river": 12, "canal": 10, "stream": 3, "tidal_channel": 6, "ditch": 1.5, "drain": 2, "brook": 2}
 ROAD_SKIP = ("proposed", "abandoned", "razed", "platform", "elevator", "bus_stop", "services", "rest_area",
              "emergency_bay", "turning_circle", "street_lamp")
+GREEN_PARKING = ("grass", "dirt", "ground", "earth", "mud", "unpaved", "grass_paver")
+# Ways that are never a part of the circuit itself (track bridges and tunnels are looked for on the others).
+NOT_TRACK_WAYS = ("footway", "path", "steps", "cycleway", "bridleway", "corridor", "pedestrian", "platform")
 MINOR_ROADS = ("footway", "path", "steps", "cycleway", "bridleway", "corridor", "track", "service", "pedestrian",
                "living_street", "construction", "via_ferrata", "busway")
 RAIL_KEEP = ("rail", "light_rail", "tram", "subway", "narrow_gauge", "monorail", "funicular", "preserved",
@@ -856,6 +859,11 @@ def build_one(c, cfg_track):
                     h = 4.0
                 out.append(Feature("grandstands", [r] + holes, props={"h": round(h, 1), "hs": how,
                                                                        "t": "grandstand", "name": tags.get("name")}))
+            return out
+        if tags.get("amenity") in ("parking",) and tags.get("surface") in GREEN_PARKING:
+            # Grass and earth car parks (event parking) are fields: grass land, not an asphalt sheet.
+            for r in rings:
+                out.append(Feature("landuse", [r] + holes, props={"t": "grass"}, minor=area_abs(r) < 1500))
             return out
         if tags.get("amenity") in ("parking",) and tags.get("parking") not in ("underground",):
             for r in rings:
@@ -1154,8 +1162,16 @@ def build_one(c, cfg_track):
     # Track width from tagged racing ways, as ranges of arc length.
     widths = []
     bridges = []
+    racing_cover = []  # arc ranges of the racing ways (they come first in the loop below)
     # (Street circuits: a public road that is part of the loop can carry the bridge or tunnel tag.)
     for is_racing, (tags, xy) in [(True, r) for r in racing] + [(False, r) for r in layered]:
+        # A footway, path or service way in a tunnel (or covered) along the track is a passage under it or
+        # beside it, never the track itself (Singapore's underground walkways). On a bridge it can be the
+        # pavement of the road bridge the circuit uses (Anderson Bridge), so those still count.
+        underground = not is_racing and tags.get("highway") in NOT_TRACK_WAYS and \
+            (tags.get("tunnel") not in (None, "no") or tags.get("covered") == "yes")
+        if underground and tags.get("bridge") in (None, "no"):
+            continue
         samp = bt.resample(xy, 5.0, closed=False) if bt.poly_length(xy) > 5 else xy
         hits = [tidx.nearest(p, 8.0) for p in samp]
         on = [h[1] for h in hits if h[1] is not None]
@@ -1164,12 +1180,21 @@ def build_one(c, cfg_track):
         rng = arc_range(on, tidx.length)
         if rng is None or rng[1] - rng[0] < 0.6 * bt.poly_length(xy):
             continue  # it crosses the track rather than running along it
+        if rng[1] - rng[0] > 1.5 * bt.poly_length(xy) + 20.0:
+            continue  # it touches the track at two places far apart (Singapore's underground footways)
+        if is_racing:
+            racing_cover.append(rng)
+        elif tags.get("bridge") in (None, "no") and span_cover(rng, racing_cover, tidx.length) > 0.1:
+            # Another way in a tunnel where the mapped racing line runs on: it passes under the track
+            # (where the circuit itself goes underground, its racing ways leave a gap that the tunnel's
+            # way fills, as on the Madring).
+            continue
         w = num(tags.get("width"))
         if is_racing and w and 4 <= w <= 40:
             widths.append([round(rng[0], 1), round(rng[1], 1), round(w, 1)])
         if tags.get("bridge") not in (None, "no"):
             bridges.append({"s0": round(rng[0], 1), "s1": round(rng[1], 1), "t": "bridge"})
-        if tags.get("tunnel") not in (None, "no") or tags.get("covered") == "yes":
+        if not underground and (tags.get("tunnel") not in (None, "no") or tags.get("covered") == "yes"):
             bridges.append({"s0": round(rng[0], 1), "s1": round(rng[1], 1),
                             "t": "tunnel" if tags.get("tunnel") not in (None, "no") else "covered"})
     widths = merge_ranges(widths)
@@ -1284,6 +1309,14 @@ def build_one(c, cfg_track):
         for cc in range(cols):
             x = rect[0] + cc * GRID_STEP
             grid.append(dem.sample(*unproject(x, y, lat0, lon0)) - ref)
+    if c.get("dem_open_m"):
+        # Per-circuit (tools/circuits/wide/<id>.json): large buildings left in the surface model by the
+        # 90 m opening (malls, podiums, convention halls on flat city land) taken out near the track.
+        floor = c.get("dem_floor_m", -1e9)
+        lowered = open_near_track(grid, cols, rows, rect[0], rect[1], GRID_STEP, tpts, c["dem_open_m"], floor)
+        notes.append("height grid: buildings wider than 90 m taken out within %d m of the track (fading out by %d m) "
+                     "by a %d m grey-scale opening floored at %.1f m (%d cells lowered by more than 1 m)"
+                     % (OPEN_NEAR_FULL_M, OPEN_NEAR_FADE_M, c["dem_open_m"], floor, lowered))
     track_rel = [h - ref for h in track_h]
 
     # ---- Assemble, trimmed to the size budget ----------------------------------------------
@@ -1299,6 +1332,10 @@ def build_one(c, cfg_track):
         "track_h": [round(h, 1) for h in track_rel],
         "track_min_m": round(min(track_rel), 1), "track_max_m": round(max(track_rel), 1),
     }
+    if c.get("sea_level_m") is not None:
+        # An inland sea with its own level (the Caspian at Baku, -28 m): the game puts the water there.
+        elev["sea_level_m"] = c["sea_level_m"]
+        elev["sea_level_m_means"] = "level of the sea next to the circuit on the same datum as start_line_m, metres"
     if pit_main:
         elev["pit_h"] = [round(h - ref, 1) for h in heights_along(pit_main, dem, lat0, lon0)]
 
@@ -1563,6 +1600,50 @@ def on_edge(p, rect, e=0.05):
     return abs(p[0] - rect[0]) < e or abs(p[0] - rect[2]) < e or abs(p[1] - rect[1]) < e or abs(p[1] - rect[3]) < e
 
 
+OPEN_NEAR_FULL_M = 400.0   # open_near_track: full effect this close to the track ...
+OPEN_NEAR_FADE_M = 800.0   # ... none beyond this
+
+
+def open_near_track(grid, cols, rows, x0, y0, step, track_pts, open_m, floor):
+    """Grey-scale opening (running minimum, then maximum, over a square window of about open_m) of the
+    height grid (in place), applied near the track only and only where it lowers the ground: removes
+    objects narrower than the window (big buildings in the surface model) and keeps wider land. Values
+    are floored at floor first, so that strips of land beside water do not sink into it. Returns the
+    number of cells lowered by more than 1 m."""
+    rad = max(1, int(round(open_m / step)) // 2)
+    # Distance of every cell to the track (track points every step metres, cells within the fade range).
+    dist = [1e9] * (cols * rows)
+    reach = int(math.ceil(OPEN_NEAR_FADE_M / step))
+    for px, py in bt.resample(track_pts, step):
+        ci, ri = int(round((px - x0) / step)), int(round((py - y0) / step))
+        for r in range(max(0, ri - reach), min(rows, ri + reach + 1)):
+            y = y0 + r * step
+            for cc in range(max(0, ci - reach), min(cols, ci + reach + 1)):
+                d = math.hypot(x0 + cc * step - px, y - py)
+                k = r * cols + cc
+                if d < dist[k]:
+                    dist[k] = d
+
+    def run(v, fn):
+        # Square window, separable: along rows, then along columns.
+        tmp = [fn(v[r * cols + max(0, cc - rad): r * cols + min(cols, cc + rad + 1)]) for r in range(rows) for cc in range(cols)]
+        return [fn(tmp[rr * cols + cc] for rr in range(max(0, r - rad), min(rows, r + rad + 1)))
+                for r in range(rows) for cc in range(cols)]
+
+    floored = [max(v, floor) for v in grid]
+    opened = run(run(floored, min), max)
+    lowered = 0
+    for k, (v, o) in enumerate(zip(grid, opened)):
+        if v <= floor or o >= v:
+            continue
+        w = min(1.0, max(0.0, (OPEN_NEAR_FADE_M - dist[k]) / (OPEN_NEAR_FADE_M - OPEN_NEAR_FULL_M)))
+        nv = v + (o - v) * w
+        if v - nv > 1.0:
+            lowered += 1
+        grid[k] = nv
+    return lowered
+
+
 def arc_range(svals, total):
     """Smallest arc (s0, s1) of a closed loop that holds all values (s1 may exceed total)."""
     sv = sorted(svals)
@@ -1577,6 +1658,18 @@ def arc_range(svals, total):
     if s1 - s0 > total * 0.9:
         return None
     return s0, s1
+
+
+def span_cover(rng, ranges, total):
+    """Share of the arc range rng (s0, s1) that the arc ranges cover (closed loop of length total)."""
+    s0, s1 = rng
+    if s1 - s0 <= 0:
+        return 0.0
+    covered = 0.0
+    for a0, a1 in ranges:
+        for k in (-total, 0.0, total):
+            covered += max(0.0, min(s1, a1 + k) - max(s0, a0 + k))
+    return min(1.0, covered / (s1 - s0))
 
 
 def in_range(s, s0, s1, total):

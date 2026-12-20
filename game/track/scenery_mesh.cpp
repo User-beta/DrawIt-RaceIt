@@ -840,6 +840,20 @@ void scenery_tree_mesh(TreeKind kind, int lod, MeshData* out) {
             if (!lod) blob(p, Vec3(0.06f, 0.86f, 0), Vec3(0.05f, 0.05f, 0.05f), 0, rgba(110, 96, 60), 9u);
             break;
         }
+        case TreeKind::Pine: {
+            // A bare, slightly leaning trunk and a broad, flattish crown of a few lumps on top.
+            u32 green = rgba(58, 90, 48);
+            trunk(p, lod ? 3 : 6, -0.05f, 0.78f, 0.05f, 0.03f, rgba(118, 84, 62), 0.05f, lod ? 1 : 3);
+            if (lod) {
+                blob(p, Vec3(0.04f, 0.83f, 0), Vec3(0.5f, 0.14f, 0.5f), 0, green, 31u);
+            } else {
+                blob(p, Vec3(0.04f, 0.84f, 0), Vec3(0.42f, 0.12f, 0.42f), 1, green, 31u);
+                blob(p, Vec3(0.24f, 0.79f, 0.10f), Vec3(0.24f, 0.09f, 0.24f), 0, green, 32u);
+                blob(p, Vec3(-0.16f, 0.80f, -0.16f), Vec3(0.24f, 0.10f, 0.24f), 0, green, 33u);
+                blob(p, Vec3(0.06f, 0.92f, 0.04f), Vec3(0.24f, 0.07f, 0.24f), 0, green, 34u);
+            }
+            break;
+        }
         case TreeKind::Bush:
         default: {
             u32 green = rgba(86, 114, 52);
@@ -847,6 +861,20 @@ void scenery_tree_mesh(TreeKind kind, int lod, MeshData* out) {
             break;
         }
     }
+}
+
+bool scenery_chunk_has_skyline(const Scenery& s, i32 cx, i32 cy) {
+    if (cx < 0 || cy < 0 || cx >= s.cw || cy >= s.ch) return false;
+    for (u32 i : s.chunks[(u32)(cy * s.cw + cx)].buildings)
+        if (s.buildings[i].eave - s.buildings[i].base >= SCENERY_SKYLINE_H) return true;
+    return false;
+}
+
+void scenery_chunk_skyline(const Scenery& s, i32 cx, i32 cy, MeshData* out) {
+    out->parts.clear();
+    if (cx < 0 || cy < 0 || cx >= s.cw || cy >= s.ch) return;
+    for (u32 i : s.chunks[(u32)(cy * s.cw + cx)].buildings)
+        if (s.buildings[i].eave - s.buildings[i].base >= SCENERY_SKYLINE_H) build_building(out, s, s.buildings[i], i);
 }
 
 void scenery_chunk_mesh(const Scenery& s, i32 cx, i32 cy, MeshData* major, MeshData* minor, MeshData* draped) {

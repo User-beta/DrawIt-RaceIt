@@ -1,0 +1,39 @@
+{
+  "region": "Sarthe pine and oak woods, bocage and farmland south of Le Mans (June)",
+  "ground": {
+    "grass": [62, 90, 30],
+    "meadow": [72, 94, 34],
+    "field": [112, 106, 54],
+    "forest_floor": [72, 58, 34],
+    "scrub": [76, 78, 40],
+    "sand": [176, 156, 114],
+    "rock": [122, 114, 100],
+    "urban": [90, 92, 78],
+    "untagged": "meadow"
+  },
+  "trees": {
+    "species": [
+      {"kind": "pine", "share": 0.40},
+      {"kind": "oak", "share": 0.32},
+      {"kind": "birch", "share": 0.08},
+      {"kind": "chestnut", "share": 0.07},
+      {"kind": "poplar", "share": 0.05},
+      {"kind": "maple", "share": 0.03},
+      {"kind": "plane", "share": 0.03},
+      {"kind": "fir", "share": 0.02}
+    ],
+    "density": 0.95,
+    "height": 1.0,
+    "clumped": true
+  },
+  "canopy": { "near": [54, 72, 34], "far": [38, 52, 28] },
+  "buildings": {
+    "walls": [[232, 224, 204], [222, 208, 178], [238, 234, 224], [212, 194, 160], [198, 174, 136], [156, 118, 88], [226, 220, 210]],
+    "roofs": [[70, 74, 84], [84, 88, 98], [62, 66, 74], [134, 80, 58], [114, 72, 56], [152, 92, 64]],
+    "roof_style": "mixed",
+    "pitched_share": 0.72,
+    "height_scale": 1.0
+  },
+  "haze": { "density": 0.00017, "color": [204, 216, 232] },
+  "water": [42, 60, 56]
+}

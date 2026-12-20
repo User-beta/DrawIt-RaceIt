@@ -1,0 +1,38 @@
+{
+  "region": "Plateau du Camp, Provence limestone garrigue and Aleppo pine (late June)",
+  "ground": {
+    "grass": [74, 86, 36],
+    "meadow": [100, 94, 50],
+    "field": [108, 94, 58],
+    "forest_floor": [80, 70, 48],
+    "scrub": [72, 76, 40],
+    "sand": [170, 152, 120],
+    "rock": [150, 142, 126],
+    "urban": [94, 96, 68],
+    "untagged": "scrub", "verge": "paved"
+  },
+  "trees": {
+    "species": [
+      {"kind": "pine", "share": 0.58},
+      {"kind": "oak", "share": 0.18},
+      {"kind": "scrub", "share": 0.15},
+      {"kind": "cypress", "share": 0.03},
+      {"kind": "olive", "share": 0.04},
+      {"kind": "plane", "share": 0.02}
+    ],
+    "density": 1.4,
+    "height": 0.9,
+    "clumped": true
+  },
+  "canopy": { "near": [62, 80, 42], "far": [50, 64, 38] },
+  "buildings": {
+    "walls": [[238, 226, 200], [230, 208, 166], [222, 190, 146], [236, 214, 190], [214, 172, 132], [242, 236, 222], [206, 184, 150]],
+    "roofs": [[180, 96, 62], [168, 88, 58], [192, 116, 80], [154, 82, 56], [176, 108, 78]],
+    "roof_style": "mixed",
+    "pitched_share": 0.7,
+    "height_scale": 0.9
+  },
+  "haze": { "density": 0.00012, "color": [212, 224, 238] },
+  "water": [30, 72, 92],
+  "sky_tint": [252, 253, 255]
+}

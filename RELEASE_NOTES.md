@@ -1,5 +1,14 @@
 # Release notes
 
+## DrawIt-RaceIt 0.1.10
+
+- All 34 real circuits now have their real surroundings and regional look: Zandvoort's dunes, Madrid, Le Mans and Le Castellet's Provence hills are done too.
+- The grass and run-off beside the track take the region's colour: sand at Sakhir, paved run-off at Baku, Jeddah, Las Vegas, Monaco and Le Castellet.
+- Woods look like the real ones (pines, broadleaf, palms), and city towers show from far away, e.g. Melbourne across Albert Park.
+- Rivers and lakes look calmer; Baku's Caspian Sea sits at its real level.
+- Fixed false tunnels at Baku and Monaco.
+- Much faster loading at Montreal, Melbourne, Madrid, Mexico City and Shanghai.
+
 ## DrawIt-RaceIt 0.1.9
 
 - What's new: after each update a small popup shows what the new version brought.
