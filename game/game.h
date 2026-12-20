@@ -5,7 +5,7 @@
 #include "../engine/ui/ui.h"
 
 // Scene3D is a hidden developer screen (--screen scene3d) for checking the 3D renderer.
-enum class ScreenId : u8 { Home, Settings, Gallery, ComingSoon, Tracks, Editor, Scene3D, Drive };
+enum class ScreenId : u8 { Home, Settings, Gallery, ComingSoon, Tracks, Editor, Scene3D, Drive, UpdateLog };
 
 struct ComingSoonInfo {
     const char* title = "";
@@ -29,6 +29,13 @@ void screen_coming_soon(Rect area);
 void screen_tracks(Rect area);
 void screen_editor(Rect area);
 void screen_scene3d(Rect area);  // game/screens/scene_test.cpp
+// Release notes (game/screens/update_log.cpp): the update log screen, and the "What's new" popup that
+// the title screen shows once after each update (--whats-new [last seen version] forces it in tests).
+void screen_update_log(Rect area);
+struct AppArgs;
+void whats_new_init(const AppArgs& args);
+void whats_new_popup(Rect area);  // drawn by screen_home on top of everything else
+bool whats_new_open();
 struct AppArgs;
 // Car showcase options of the test scene (--scene-car, --scene-view, --scene-livery, --scene-lod).
 void scene3d_apply_args(const AppArgs& args);

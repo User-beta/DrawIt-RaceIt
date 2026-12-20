@@ -57,6 +57,7 @@ void settings_load() {
     s.assist_steering = json::get_bool(r, "assist_steering", s.assist_steering);
     s.camera = Clamp(json::get_int(r, "camera", s.camera), 0, 2);
     s.units = Clamp(json::get_int(r, "units", s.units), 0, 1);
+    s.whats_new_seen.set(json::get_str(r, "whats_new_seen", Str()));
 }
 
 void settings_save() {
@@ -85,6 +86,7 @@ void settings_save() {
     w.field("assist_steering", s.assist_steering);
     w.field("camera", s.camera);
     w.field("units", s.units);
+    w.field("whats_new_seen", s.whats_new_seen.str());
     w.end_object();
     out.append("\n");
     if (!plat::file_write_atomic(settings_path().str(), out.c_str(), out.len())) LOG_WARN("Could not save settings.json");

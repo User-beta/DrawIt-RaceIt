@@ -191,6 +191,7 @@ bool game_init(const AppArgs& args) {
     settings_apply();
     plat::window_set_title("DrawIt-RaceIt");
     updater_init(args);
+    whats_new_init(args);
 
     Str screen = args.value("--screen", "home");
     if (str_eq(screen, "settings")) {
@@ -198,6 +199,7 @@ bool game_init(const AppArgs& args) {
         go_to(ScreenId::Settings);
     }
     else if (str_eq(screen, "gallery")) go_to(ScreenId::Gallery);
+    else if (str_eq(screen, "updates")) go_to(ScreenId::UpdateLog);
     else if (str_eq(screen, "tracks")) {
         if (args.has("--track")) tracks_select(args.value("--track"));
         go_to(ScreenId::Tracks);
@@ -290,7 +292,7 @@ void game_frame(f64 dt_) {
     g.canvas.begin((f32)w, (f32)h);
     ui::begin_frame(&g.canvas, (f32)w, (f32)h, scale, dt);
 
-    if (input::key_pressed(input::Key::F1) && g.screen != ScreenId::Gallery) go_to(ScreenId::Gallery);
+    if (input::key_pressed(input::Key::F1) && g.screen != ScreenId::Gallery && !whats_new_open()) go_to(ScreenId::Gallery);
     // 7 7 5 5 4 4 reveals the hidden "Car handling" chooser from any menu screen (the drive screen
     // reads it in its pause menu only).
     if (g.screen != ScreenId::Drive) settings_unlock_check();
@@ -306,6 +308,7 @@ void game_frame(f64 dt_) {
         case ScreenId::Editor: screen_editor(area); break;
         case ScreenId::Scene3D: screen_scene3d(area); break;
         case ScreenId::Drive: screen_drive(area); break;
+        case ScreenId::UpdateLog: screen_update_log(area); break;
     }
     if (g.fade < 1.0f) g.canvas.rect(area, color_alpha(ui::theme().bg_top, 1.0f - smoothstep(0, 1, g.fade)));
     if (settings().show_fps) draw_fps(area);

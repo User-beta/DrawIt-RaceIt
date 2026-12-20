@@ -16,6 +16,15 @@ set(DRAWIT_VERSION_MAJOR ${CMAKE_MATCH_1})
 set(DRAWIT_VERSION_MINOR ${CMAKE_MATCH_2})
 set(DRAWIT_VERSION_PATCH ${CMAKE_MATCH_3})
 configure_file(game/version.h.in "${CMAKE_BINARY_DIR}/generated/version.h" @ONLY)
+# The release notes go into the game itself (What's new popup, update log): always in the installer
+# and the portable zip, and the shipped data folder stays exactly the repository's data\.
+file(READ "${CMAKE_SOURCE_DIR}/RELEASE_NOTES.md" DRAWIT_RELEASE_NOTES)
+string(FIND "${DRAWIT_RELEASE_NOTES}" ")DRAWIT_NOTES" DRAWIT_NOTES_CLASH)
+if(NOT DRAWIT_NOTES_CLASH EQUAL -1)
+    message(FATAL_ERROR "RELEASE_NOTES.md must not contain ')DRAWIT_NOTES'")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/RELEASE_NOTES.md")
+configure_file(game/release_notes_text.h.in "${CMAKE_BINARY_DIR}/generated/release_notes_text.h" @ONLY)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -103,6 +112,8 @@ add_executable(DrawIt-RaceIt WIN32
     game/screens/home.cpp
     game/screens/settings_screen.cpp
     game/screens/misc_screens.cpp
+    game/screens/update_log.cpp
+    game/release_notes.cpp
     game/screens/tracks_screen.cpp
     game/track_library.cpp
     game/track/track_store.cpp
@@ -151,6 +162,8 @@ add_executable(drawit_tests
     tests/test_crossings.cpp
     tests/test_scenery.cpp
     tests/test_banking.cpp
+    tests/test_release_notes.cpp
+    game/release_notes.cpp
 )
 target_link_libraries(drawit_tests PRIVATE drawit_core drawit_sim drawit_track)
 # Tests that read the shipped game data (circuit detail files) find it here.

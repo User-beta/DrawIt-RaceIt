@@ -53,6 +53,9 @@ if ($Test) {
         @{ name = 'circuits-100';   args = @('--screen', 'tracks', '--track', 'montecarlo', '--size', '1280x720', '--scale', '1') },
         @{ name = 'circuits-175';   args = @('--screen', 'tracks', '--track', 'nordschleife', '--size', '2240x1260', '--scale', '1.75') },
         @{ name = 'home-update-175'; args = @('--screen', 'home', '--size', '2240x1260', '--scale', '1.75', '--update-preview', '0.0.4') },
+        # What's new popup (as after an update from 0.1.6) and the update log.
+        @{ name = 'whats-new-100';  args = @('--screen', 'home', '--size', '1280x720', '--scale', '1', '--whats-new', '0.1.6') },
+        @{ name = 'update-log-175'; args = @('--screen', 'updates', '--size', '2240x1260', '--scale', '1.75') },
         @{ name = 'editor-gp-100';  args = @('--screen', 'editor', '--size', '1280x720', '--scale', '1', '--generator', 'gp', '--seed', '3') },
         @{ name = 'editor-rally-175'; args = @('--screen', 'editor', '--size', '2240x1260', '--scale', '1.75', '--generator', 'rally', '--seed', '2') },
         @{ name = 'editor-street-narrow'; args = @('--screen', 'editor', '--size', '960x600', '--scale', '1', '--generator', 'street', '--seed', '5') },

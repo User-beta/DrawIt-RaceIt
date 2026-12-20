@@ -279,6 +279,12 @@ f32 page_about(Rect content) {
             ui::text_wrapped(cut_top(&content, ui::pt(24)), line.str(), font::UI, ui::SIZE_SMALL, t.dim);
         }
     }
+    Rect log_row = next_row(&content, 48);
+    if (ui::button(ui::make_id("update_log"), Rect(log_row.x + ui::pt(10), log_row.y, ui::pt(240), log_row.h), "Update log",
+                   ui::ButtonKind::Secondary, true, ui::Icon::Info))
+        go_to(ScreenId::UpdateLog);
+    ui::text(Rect(log_row.x + ui::pt(266), log_row.y, log_row.w - ui::pt(266), log_row.h),
+             "Every version and what it brought.", font::UI, ui::SIZE_SMALL, t.dim);
     cut_top(&content, ui::pt(12));
 
     section_title(&content, "Your files");

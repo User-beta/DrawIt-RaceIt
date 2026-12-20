@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../engine/base/base.h"
+#include "../engine/base/str.h"
 
 struct Settings {
     bool fullscreen = false;
@@ -25,6 +26,8 @@ struct Settings {
     bool assist_steering = true;
     i32 camera = 0;        // 0 chase, 1 cockpit, 2 TV
     i32 units = 0;         // 0 km/h, 1 mph
+    // The newest version whose "What's new" popup was shown (empty: none yet).
+    StrBuf whats_new_seen;
 };
 
 Settings& settings();

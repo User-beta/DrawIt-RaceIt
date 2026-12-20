@@ -853,6 +853,12 @@ Rect scroll_begin(Id id, Rect view, f32 content_h) {
     return Rect(view.x, view.y - roundf(s->offset), view.w, Max(content_h, view.h));
 }
 
+void scroll_by(Id id, f32 dy) {
+    ScrollState* s = g.scrolls.insert(id);
+    s->target += dy;
+    s->activity = 1.0f;
+}
+
 void scroll_end() {
     if (!g.scroll_depth) return;
     ScrollCtx ctx = g.scroll_stack[--g.scroll_depth];

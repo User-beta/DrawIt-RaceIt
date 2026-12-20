@@ -264,18 +264,29 @@ void screen_home(Rect area) {
             }
         }
     }
-    if (foot.w >= ui::pt(110)) ui::text(foot, "v" DRAWIT_VERSION "  \xC2\xB7  early build", font::UI, ui::SIZE_SMALL, t.faint);
+    {
+        // The version doubles as the way into the update log (also in Settings > About).
+        const char* log_label = "v" DRAWIT_VERSION "  \xC2\xB7  Update log";
+        f32 lw = ui::text_width(font::UI_BOLD, ui::SIZE_LABEL, log_label) + ui::pt(32);
+        if (foot.w >= lw) {
+            if (ui::button(ui::make_id("home_update_log"), Rect(foot.x, foot.y, lw, foot.h), log_label, ui::ButtonKind::Ghost))
+                go_to(ScreenId::UpdateLog);
+        } else if (foot.w >= ui::pt(110)) {
+            ui::text(foot, "v" DRAWIT_VERSION "  \xC2\xB7  early build", font::UI, ui::SIZE_SMALL, t.faint);
+        }
+    }
 
     if (!narrow) {
         Rect hint = cut_bottom(&art, ui::pt(24));
         ui::text(hint, "Tip: press F11 for full screen", font::UI, ui::SIZE_SMALL, t.faint, ui::Align::Right);
-        if (input::key_pressed(input::Key::R) && !ui::text_input_active()) {
+        if (input::key_pressed(input::Key::R) && !ui::text_input_active() && !whats_new_open()) {
             d.seed++;
             d.built = false;
             d.time = 0;
         }
     }
-    if (ui::back_pressed()) {
+    whats_new_popup(area);
+    if (!whats_new_open() && ui::back_pressed()) {
         // Escape on the title screen does nothing on purpose (Quit is a button).
     }
 }

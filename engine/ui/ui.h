@@ -103,6 +103,8 @@ Rect row_label(Rect row, Str label, f32 label_width_pt);
 // Returns the rectangle to lay content out in (already offset by the scroll position).
 Rect scroll_begin(Id id, Rect view, f32 content_height);
 void scroll_end();
+// Moves a scroll view by dy pixels (keyboard and controller scrolling); clamped at its next scroll_begin.
+void scroll_by(Id id, f32 dy);
 
 // ---- Modal dialogs: everything drawn before modal_begin stops receiving input while it is open.
 void open_modal(Id id);
